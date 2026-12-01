@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My Money — C with through-stem</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px;
+    background: #e7eaee;
+    color: #1F2328;
+    font: 14px/1.35 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  h1 { margin: 0 0 6px; font-size: 16px; }
+  p { margin: 0 0 22px; color: #59636E; font-size: 13px; max-width: 640px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 18px;
+  }
+  .card {
+    background: #fff;
+    border: 1px solid #d0d7de;
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 13px; }
+  .card p { margin: 0 0 14px; font-size: 12px; color: #59636E; }
+  .sizes { display: flex; align-items: end; gap: 10px; }
+  .sizes span { display: block; margin-top: 6px; text-align: center; color: #8b949e; font-size: 11px; }
+  .sizes > div { text-align: center; }
+  svg { display: block; border-radius: 22%; }
+  .toolbar {
+    margin-top: 10px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    background: #24292F;
+    border-radius: 8px;
+    color: #E6EDF3;
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+  <h1>C — stem through the S</h1>
+  <p>Compact dollar, with the vertical bar cutting past the S on top and bottom.</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>C0 — Previous compact</h2>
+      <p>Stem starts at the top of the S. Little overhang above.</p>
+      <div class="sizes">
+        <div><svg width="112" height="112"><use href="#c0"/></svg><span>112</span></div>
+        <div><svg width="48" height="48"><use href="#c0"/></svg><span>48</span></div>
+        <div><svg width="24" height="24"><use href="#c0"/></svg><span>24</span></div>
+      </div>
+      <div class="toolbar"><svg width="20" height="20" viewBox="29 23 62 76"><use href="#mark0"/></svg>My Money</div>
+    </div>
+
+    <div class="card">
+      <h2>C1 — Through-stem</h2>
+      <p>Same compact S; stem sticks out above and below.</p>
+      <div class="sizes">
+        <div><svg width="112" height="112"><use href="#c1"/></svg><span>112</span></div>
+        <div><svg width="48" height="48"><use href="#c1"/></svg><span>48</span></div>
+        <div><svg width="24" height="24"><use href="#c1"/></svg><span>24</span></div>
+      </div>
+      <div class="toolbar"><svg width="20" height="20" viewBox="29 23 62 76"><use href="#mark1"/></svg>My Money</div>
+    </div>
+
+    <div class="card">
+      <h2>C2 — Longer stem</h2>
+      <p>More overhang top/bottom if C1 still feels short.</p>
+      <div class="sizes">
+        <div><svg width="112" height="112"><use href="#c2"/></svg><span>112</span></div>
+        <div><svg width="48" height="48"><use href="#c2"/></svg><span>48</span></div>
+        <div><svg width="24" height="24"><use href="#c2"/></svg><span>24</span></div>
+      </div>
+      <div class="toolbar"><svg width="20" height="20" viewBox="29 23 62 76"><use href="#mark2"/></svg>My Money</div>
+    </div>
+  </div>
+
+  <svg width="0" height="0">
+    <defs>
+      <path id="shield" d="M33.4 37.2 C46 37.2 53 33.7 60 28.1 C67 33.7 74 37.2 86.6 37.2 L86.6 58.9 C86.6 77.1 75.4 88.3 60 93.9 C44.6 88.3 33.4 77.1 33.4 58.9 Z"/>
+
+      <!-- C0 previous -->
+      <symbol id="c0" viewBox="0 0 120 120">
+        <rect width="120" height="120" rx="26" fill="#161615"/>
+        <use href="#shield" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+        <g fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M60 48 L60 74"/>
+          <path d="M68.5 52.2 C68.5 49.2 64.8 47.6 60 47.6 C54.4 47.6 51.5 50 51.5 52.8 C51.5 57.2 68.5 56.4 68.5 62.2 C68.5 65.8 64.6 68.4 60 68.4 C54.2 68.4 51.5 65.2 51.5 62.4"/>
+        </g>
+      </symbol>
+
+      <!-- C1 through-stem -->
+      <symbol id="c1" viewBox="0 0 120 120">
+        <rect width="120" height="120" rx="26" fill="#161615"/>
+        <use href="#shield" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+        <g fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M60 44.5 L60 76.5"/>
+          <path d="M68.5 52.2 C68.5 49.2 64.8 47.6 60 47.6 C54.4 47.6 51.5 50 51.5 52.8 C51.5 57.2 68.5 56.4 68.5 62.2 C68.5 65.8 64.6 68.4 60 68.4 C54.2 68.4 51.5 65.2 51.5 62.4"/>
+        </g>
+      </symbol>
+
+      <!-- C2 longer overhang -->
+      <symbol id="c2" viewBox="0 0 120 120">
+        <rect width="120" height="120" rx="26" fill="#161615"/>
+        <use href="#shield" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+        <g fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M60 42.8 L60 78.2"/>
+          <path d="M68.5 52.2 C68.5 49.2 64.8 47.6 60 47.6 C54.4 47.6 51.5 50 51.5 52.8 C51.5 57.2 68.5 56.4 68.5 62.2 C68.5 65.8 64.6 68.4 60 68.4 C54.2 68.4 51.5 65.2 51.5 62.4"/>
+        </g>
+      </symbol>
+
+      <g id="mark0" fill="none">
+        <use href="#shield" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+        <g stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M60 48 L60 74"/>
+          <path d="M68.5 52.2 C68.5 49.2 64.8 47.6 60 47.6 C54.4 47.6 51.5 50 51.5 52.8 C51.5 57.2 68.5 56.4 68.5 62.2 C68.5 65.8 64.6 68.4 60 68.4 C54.2 68.4 51.5 65.2 51.5 62.4"/>
+        </g>
+      </g>
+      <g id="mark1" fill="none">
+        <use href="#shield" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+        <g stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M60 44.5 L60 76.5"/>
+          <path d="M68.5 52.2 C68.5 49.2 64.8 47.6 60 47.6 C54.4 47.6 51.5 50 51.5 52.8 C51.5 57.2 68.5 56.4 68.5 62.2 C68.5 65.8 64.6 68.4 60 68.4 C54.2 68.4 51.5 65.2 51.5 62.4"/>
+        </g>
+      </g>
+      <g id="mark2" fill="none">
+        <use href="#shield" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+        <g stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M60 42.8 L60 78.2"/>
+          <path d="M68.5 52.2 C68.5 49.2 64.8 47.6 60 47.6 C54.4 47.6 51.5 50 51.5 52.8 C51.5 57.2 68.5 56.4 68.5 62.2 C68.5 65.8 64.6 68.4 60 68.4 C54.2 68.4 51.5 65.2 51.5 62.4"/>
+        </g>
+      </g>
+    </defs>
+  </svg>
+</body>
+</html>
