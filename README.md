@@ -17,23 +17,44 @@ Drive is optional. This browser stays the source until you sign in. The app uses
 
 ### Long sign-in (Cloudflare Worker)
 
-Google's browser tokens last about an hour. My Money reuses My List's free Cloudflare auth Worker (`my-list-auth`) so a refresh token can keep Drive signed in overnight.
+Google's browser tokens last about an hour. The free Cloudflare Worker in `worker/` keeps a refresh token so the phone can wake up and sync without signing in again.
 
-1. In Google Cloud Console, use the same OAuth Web client as My List.
-2. Add these authorized JavaScript origins (if missing):
+1. In Google Cloud Console, enable the Google Drive API.
+2. Set up the OAuth consent screen. While it is in testing, add your Google account as a test user.
+3. Create an OAuth client ID of type **Web application** (or reuse My List’s client).
+4. Add these authorized JavaScript origins:
    - `http://127.0.0.1:5174`
    - `http://localhost:5174`
    - `https://mymoney.horothenic.com`
-3. The Worker redirect URI is already:
-   - `https://my-list-auth.horothenic.workers.dev/auth/callback`
-4. Copy `.env.example` to `.env.local` and set:
+5. Add these authorized redirect URIs (replace with your Worker URL after deploy):
+   - `http://127.0.0.1:8787/auth/callback`
+   - `https://my-money-auth.horothenic.workers.dev/auth/callback`
+6. Create a KV namespace and put its ids in `worker/wrangler.toml`:
+
+```bash
+cd worker
+npm install
+npx wrangler login
+npx wrangler kv namespace create SESSIONS
+npx wrangler kv namespace create SESSIONS --preview
+```
+
+7. Set the Google secrets on the Worker:
+
+```bash
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+npx wrangler deploy
+```
+
+8. Copy `.env.example` to `.env.local` and set:
 
 ```bash
 VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
-VITE_AUTH_URL=https://my-list-auth.horothenic.workers.dev
+VITE_AUTH_URL=https://my-money-auth.horothenic.workers.dev
 ```
 
-5. For GitHub Pages, add repository secrets `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_URL`.
+9. For GitHub Pages, add repository secrets `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_URL`.
 
 Restart `npm run dev`. Then choose Settings → Google Drive.
 

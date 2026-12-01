@@ -3,8 +3,7 @@ import { moneyHasData, parseMoneyDocument, serializeMoney, type MoneyDocument } 
 const SCOPE = "https://www.googleapis.com/auth/drive.file"
 const FILE_NAME = "my-money.json"
 const APP_KEY = "my-money"
-/** Shared with My List's auth Worker until My Money has its own. */
-const AUTH_MESSAGE_SOURCE = "my-list-auth"
+const AUTH_MESSAGE_SOURCE = "my-money-auth"
 
 export type DriveLink = { id: string; name: string }
 
