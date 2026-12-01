@@ -12,4 +12,5 @@ interface Navigator {
 
 interface ImportMetaEnv {
   readonly VITE_GOOGLE_CLIENT_ID?: string
+  readonly VITE_AUTH_URL?: string
 }

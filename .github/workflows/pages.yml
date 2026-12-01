@@ -25,6 +25,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
+          VITE_AUTH_URL: ${{ secrets.VITE_AUTH_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
