@@ -1113,6 +1113,13 @@ button.marker-btn {
 .settings-action:hover { background: var(--raised); color: var(--text); }
 .storage-note { margin: 8px 2px 0; color: var(--danger); font-size: 12px; }
 .settings-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-legal {
+  margin: 0 2px 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.settings-legal a { color: var(--text-soft); text-decoration: underline; text-underline-offset: 2px; }
+.settings-legal a:hover { color: var(--text); }
 
 .drive-banner {
   position: absolute;
