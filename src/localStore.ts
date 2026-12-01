@@ -1,3 +1,4 @@
+import { moneyDocumentFromState, type MoneyDocument } from "./document"
 import {
   isoDate,
   withCategoryColor,
@@ -11,6 +12,12 @@ const CATEGORIES_KEY = "my-money-categories"
 const ENTRIES_KEY = "my-money-entries"
 const DEBTS_KEY = "my-money-debts"
 const LOANS_KEY = "my-money-loans"
+const SOURCE_KEY = "my-money-source"
+const DRIVE_FILE_KEY = "my-money-drive-file"
+const DRIVE_BASE_KEY = "my-money-drive-base"
+
+export type SourceId = "browser" | "drive"
+export type StoredDriveFile = { id: string; name: string }
 
 const sampleCategories: Category[] = [
   { id: "cat-food", name: "Food", limit: 450_00, color: "#57AB5A" },
@@ -181,4 +188,87 @@ export function loadLoans(): Party[] {
 
 export function saveLoans(loans: Party[]) {
   saveParties(LOANS_KEY, loans)
+}
+
+export function loadSource(): SourceId {
+  try {
+    const value = localStorage.getItem(SOURCE_KEY)
+    if (value === "drive" || value === "browser") return value
+  } catch {
+    /* Storage can be blocked in a private window. */
+  }
+  return "browser"
+}
+
+export function saveSource(source: SourceId) {
+  try {
+    localStorage.setItem(SOURCE_KEY, source)
+  } catch {
+    /* Storage can be blocked in a private window. */
+  }
+}
+
+export function loadDriveFile(): StoredDriveFile | null {
+  try {
+    const raw = localStorage.getItem(DRIVE_FILE_KEY)
+    if (!raw) return null
+    const data = JSON.parse(raw) as StoredDriveFile
+    if (!data || typeof data.id !== "string" || typeof data.name !== "string") return null
+    return data
+  } catch {
+    return null
+  }
+}
+
+export function saveDriveFile(file: StoredDriveFile | null) {
+  try {
+    if (!file) localStorage.removeItem(DRIVE_FILE_KEY)
+    else localStorage.setItem(DRIVE_FILE_KEY, JSON.stringify(file))
+  } catch {
+    /* Storage can be blocked in a private window. */
+  }
+}
+
+export function loadDriveBase(): string | null {
+  try {
+    const value = localStorage.getItem(DRIVE_BASE_KEY)
+    return value && value.trim() !== "" ? value : null
+  } catch {
+    return null
+  }
+}
+
+export function saveDriveBase(base: string | null) {
+  try {
+    if (!base) localStorage.removeItem(DRIVE_BASE_KEY)
+    else localStorage.setItem(DRIVE_BASE_KEY, base)
+  } catch {
+    /* Storage can be blocked in a private window. */
+  }
+}
+
+export function saveDriveSynced(doc: MoneyDocument, file: StoredDriveFile, base: string) {
+  saveCategories(doc.categories)
+  saveEntries(doc.entries)
+  saveDebts(doc.debts)
+  saveLoans(doc.loans)
+  saveSource("drive")
+  saveDriveFile(file)
+  saveDriveBase(base)
+}
+
+export function applyMoneyDocument(doc: MoneyDocument) {
+  saveCategories(doc.categories)
+  saveEntries(doc.entries)
+  saveDebts(doc.debts)
+  saveLoans(doc.loans)
+}
+
+export function currentMoneyDocument(
+  categories: Category[],
+  entries: Entry[],
+  debts: Party[],
+  loans: Party[],
+): MoneyDocument {
+  return moneyDocumentFromState({ categories, entries, debts, loans })
 }
