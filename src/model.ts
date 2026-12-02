@@ -173,6 +173,16 @@ export function totalPartyAmount(parties: Party[]): number {
   return parties.filter((party) => !party.archived).reduce((sum, party) => sum + party.amount, 0)
 }
 
+/** Oldest start date first; missing dates last; name as tiebreaker. */
+export function sortPartiesByStarted(parties: Party[]): Party[] {
+  return [...parties].sort((a, b) => {
+    const aStarted = a.started || "9999-99-99"
+    const bStarted = b.started || "9999-99-99"
+    if (aStarted !== bStarted) return aStarted < bStarted ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
+}
+
 export function normalizePartyPayment(item: Partial<PartyPayment> & Pick<PartyPayment, "id">): PartyPayment | null {
   if (typeof item.amount !== "number" || !Number.isFinite(item.amount) || item.amount <= 0) return null
   if (typeof item.date !== "string" || !item.date) return null

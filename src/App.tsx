@@ -53,6 +53,7 @@ import {
   removePartyPayment,
   nextCategoryColor,
   nextPartyColor,
+  sortPartiesByStarted,
   paneLabel,
   panes,
   parseMoneyInput,
@@ -810,8 +811,8 @@ function PartyPane({
   const [pendingRemovePayment, setPendingRemovePayment] = useState<{ partyId: string; payment: PartyPayment } | null>(null)
   const [pendingArchive, setPendingArchive] = useState<{ party: Party; archive: boolean } | null>(null)
   const [pendingDeleteForever, setPendingDeleteForever] = useState<Party | null>(null)
-  const active = parties.filter((party) => !party.archived)
-  const archived = parties.filter((party) => party.archived)
+  const active = sortPartiesByStarted(parties.filter((party) => !party.archived))
+  const archived = sortPartiesByStarted(parties.filter((party) => party.archived))
   const visible = panel === "archive" ? archived : active
   const total = totalPartyAmount(parties)
   const title =
@@ -1328,7 +1329,10 @@ function PartySettings({
   onChange: (parties: Party[] | ((current: Party[]) => Party[])) => void
   onRemove: (id: string) => void
 }) {
-  const active = useMemo(() => parties.filter((party) => !party.archived), [parties])
+  const active = useMemo(
+    () => sortPartiesByStarted(parties.filter((party) => !party.archived)),
+    [parties],
+  )
   const [drafts, setDrafts] = useState<Record<string, { name: string; amount: string }>>({})
   const [colorEdit, setColorEdit] = useState<{ id: string; label: string; value: string } | null>(null)
   const [dateEdit, setDateEdit] = useState<Party | null>(null)
