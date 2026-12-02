@@ -18,13 +18,43 @@ export const CATEGORY_COLORS = [
   "#F47067",
   "#39C5CF",
   "#8B949E",
+  "#B083F0",
+  "#DB61A2",
+  "#3FB950",
+  "#58A6FF",
+  "#D29922",
 ] as const
 
+/** Pleasant mid-sat color for swatches / the color wheel — not neon, not muddy. */
+export function randomNiceColor(avoid: Iterable<string> = []): string {
+  const used = new Set(avoid)
+  const free = CATEGORY_COLORS.filter((color) => !used.has(color))
+  if (free.length > 0) return free[Math.floor(Math.random() * free.length)]
+  const h = Math.floor(Math.random() * 360)
+  const s = 0.48 + Math.random() * 0.32
+  const v = 0.68 + Math.random() * 0.22
+  return hsvToHex(h, s, v)
+}
+
 export function nextCategoryColor(categories: Category[]): string {
-  const used = new Set(categories.map((category) => category.color))
-  const free = CATEGORY_COLORS.find((color) => !used.has(color))
-  if (free) return free
-  return CATEGORY_COLORS[categories.length % CATEGORY_COLORS.length]
+  return randomNiceColor(categories.map((category) => category.color))
+}
+
+function hsvToHex(h: number, s: number, v: number): string {
+  const c = v * s
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
+  const m = v - c
+  let r = 0
+  let g = 0
+  let b = 0
+  if (h < 60) [r, g, b] = [c, x, 0]
+  else if (h < 120) [r, g, b] = [x, c, 0]
+  else if (h < 180) [r, g, b] = [0, c, x]
+  else if (h < 240) [r, g, b] = [0, x, c]
+  else if (h < 300) [r, g, b] = [x, 0, c]
+  else [r, g, b] = [c, 0, x]
+  const toByte = (channel: number) => Math.round((channel + m) * 255).toString(16).padStart(2, "0")
+  return `#${toByte(r)}${toByte(g)}${toByte(b)}`.toUpperCase()
 }
 
 export function withCategoryColor(category: Partial<Category> & Pick<Category, "id" | "name">, index: number): Category {
@@ -49,6 +79,15 @@ export type Entry = {
   note: string
 }
 
+/** One payment against a debt or loan. */
+export type PartyPayment = {
+  id: string
+  /** Amount paid in minor units (cents). */
+  amount: number
+  date: string
+  note: string
+}
+
 /** Someone you owe (debt) or someone who owes you (loan). */
 export type Party = {
   id: string
@@ -56,6 +95,10 @@ export type Party = {
   /** Remaining balance in minor units (cents). */
   amount: number
   color: string
+  payments: PartyPayment[]
+  archived: boolean
+  /** Whether the payment list is expanded in the UI. Persisted in JSON. */
+  expanded: boolean
 }
 
 export const paneLabel: Record<Pane, string> = {
@@ -120,7 +163,18 @@ export function totalLimit(categories: Category[]): number {
 }
 
 export function totalPartyAmount(parties: Party[]): number {
-  return parties.reduce((sum, party) => sum + party.amount, 0)
+  return parties.filter((party) => !party.archived).reduce((sum, party) => sum + party.amount, 0)
+}
+
+export function normalizePartyPayment(item: Partial<PartyPayment> & Pick<PartyPayment, "id">): PartyPayment | null {
+  if (typeof item.amount !== "number" || !Number.isFinite(item.amount) || item.amount <= 0) return null
+  if (typeof item.date !== "string" || !item.date) return null
+  return {
+    id: item.id,
+    amount: Math.round(item.amount),
+    date: item.date,
+    note: typeof item.note === "string" ? item.note : "",
+  }
 }
 
 export function withPartyColor(party: Partial<Party> & Pick<Party, "id" | "name">, index: number): Party {
@@ -128,11 +182,47 @@ export function withPartyColor(party: Partial<Party> & Pick<Party, "id" | "name"
     typeof party.color === "string" && /^#[0-9a-fA-F]{6}$/.test(party.color)
       ? party.color
       : CATEGORY_COLORS[index % CATEGORY_COLORS.length]
+  const rawPayments = Array.isArray(party.payments) ? party.payments : []
+  const payments = rawPayments.flatMap((item) => {
+    if (!item || typeof item !== "object" || typeof item.id !== "string") return []
+    const payment = normalizePartyPayment(item)
+    return payment ? [payment] : []
+  })
   return {
     id: party.id,
     name: party.name,
     amount: typeof party.amount === "number" && Number.isFinite(party.amount) ? Math.max(0, party.amount) : 0,
     color,
+    payments,
+    archived: party.archived === true,
+    expanded: party.expanded === true,
+  }
+}
+
+export function applyPartyPayment(party: Party, payment: Omit<PartyPayment, "id"> & { id?: string }): Party {
+  const nextPayment: PartyPayment = {
+    id: payment.id ?? newId(),
+    amount: payment.amount,
+    date: payment.date,
+    note: payment.note,
+  }
+  const amount = Math.max(0, party.amount - nextPayment.amount)
+  return {
+    ...party,
+    amount,
+    payments: [nextPayment, ...party.payments],
+    expanded: true,
+  }
+}
+
+/** Undo a payment and put the amount back on the balance. */
+export function removePartyPayment(party: Party, paymentId: string): Party {
+  const payment = party.payments.find((item) => item.id === paymentId)
+  if (!payment) return party
+  return {
+    ...party,
+    amount: party.amount + payment.amount,
+    payments: party.payments.filter((item) => item.id !== paymentId),
   }
 }
 

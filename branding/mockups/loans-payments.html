@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>My Money · Loans payments mockup</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #1E2227;
+      --bar: #24292F;
+      --raised: #2D333B;
+      --row: #22272E;
+      --line: #373E47;
+      --text: #E6EDF3;
+      --muted: #9DA7B3;
+      --ok: #57AB5A;
+      --soft: #C9D1D9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0e1114;
+      color: var(--text);
+      font: 14px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 24px;
+    }
+    .shell {
+      max-width: 1100px;
+      margin: 0 auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--bg);
+      min-height: 640px;
+      display: grid;
+      grid-template-rows: 48px 1fr;
+    }
+    .top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 14px;
+      background: var(--bar);
+      border-bottom: 1px solid var(--line);
+    }
+    .crest {
+      width: 22px; height: 22px; border-radius: 6px; background: #161615;
+      display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700;
+    }
+    .name { font-weight: 650; }
+    .date { color: var(--muted); margin-left: 4px; }
+    .cols {
+      display: grid;
+      grid-template-columns: 340px 8px 1fr;
+      min-height: 0;
+    }
+    .budget, .side {
+      min-height: 0;
+      overflow: auto;
+      padding: 16px;
+    }
+    .budget { background: var(--bg); border-right: 0; opacity: 0.55; }
+    .splitter { background: var(--bg); position: relative; }
+    .splitter::after {
+      content: "";
+      position: absolute; inset: 12% 3px;
+      border-radius: 999px;
+      background: var(--line);
+    }
+    .side { background: var(--bg); }
+    .seg {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--bar);
+      margin-bottom: 14px;
+    }
+    .seg button {
+      height: 34px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .seg button.on { background: var(--raised); color: var(--text); }
+    .toolbar {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0; font-size: 22px; font-weight: 650; }
+    .lede { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .actions { display: flex; gap: 6px; }
+    .icon {
+      width: 40px; height: 40px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text);
+      display: grid; place-items: center;
+      cursor: pointer;
+    }
+    .icon.on { background: var(--raised); border-color: var(--muted); }
+    .dash {
+      display: flex; gap: 14px; align-items: center;
+      padding: 12px; border: 1px solid var(--line); border-radius: 10px;
+      background: var(--bar); margin-bottom: 14px;
+    }
+    .pie {
+      width: 72px; height: 72px; border-radius: 50%;
+      background: conic-gradient(#57AB5A 0 62%, #6CB6FF 62% 100%);
+      mask: radial-gradient(circle at center, transparent 42%, #000 43%);
+      -webkit-mask: radial-gradient(circle at center, transparent 42%, #000 43%);
+      flex: none;
+    }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; flex: 1; }
+    .stats span { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .stats strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+    .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .party {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--raised);
+      overflow: hidden;
+    }
+    .party.done { opacity: 0.72; }
+    .head {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 8px 1fr auto auto;
+      gap: 12px;
+      align-items: center;
+      padding: 12px 12px 12px 10px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .head:not(:has(.plus)) {
+      grid-template-columns: 8px 1fr auto;
+    }
+    .marker { align-self: stretch; width: 8px; border-radius: 999px; min-height: 28px; }
+    .cat { font-weight: 650; }
+    .sub { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+    .amt { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--soft); }
+    .plus {
+      width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 8px;
+      background: var(--bg); color: var(--text); display: grid; place-items: center; cursor: pointer;
+    }
+    .cat .chev {
+      margin-left: 6px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 500;
+      opacity: 0.55;
+    }
+    .body { border-top: 1px solid var(--line); padding: 8px 12px 12px 30px; background: var(--row); }
+    .pay {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      padding: 8px 0;
+      border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+      font-size: 13px;
+    }
+    .pay:last-of-type { border-bottom: 0; }
+    .pay .when { color: var(--muted); font-size: 12px; }
+    .pay .val { color: var(--ok); font-variant-numeric: tabular-nums; font-weight: 600; }
+    .note {
+      margin: 16px auto 0;
+      max-width: 1100px;
+      color: #9DA7B3;
+      font-size: 13px;
+    }
+    .hidden { display: none !important; }
+    .budget h2 { margin: 0 0 8px; font-size: 18px; }
+    .ghost {
+      height: 64px; border: 1px solid var(--line); border-radius: 10px;
+      background: var(--bar); margin-top: 10px; opacity: 0.7;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell" aria-label="Loans payments mockup">
+    <header class="top">
+      <div class="crest">$</div>
+      <span class="name">My Money</span>
+      <span class="date">Wednesday, Dec 2</span>
+    </header>
+    <div class="cols">
+      <aside class="budget">
+        <h2>Budget</h2>
+        <div class="ghost"></div>
+        <div class="ghost"></div>
+      </aside>
+      <div class="splitter" aria-hidden="true"></div>
+      <section class="side">
+        <div class="seg" role="tablist" aria-label="Debts and loans">
+          <button type="button" role="tab">Debts</button>
+          <button type="button" class="on" role="tab" aria-selected="true">Loans</button>
+        </div>
+
+        <div class="toolbar">
+          <div>
+            <h1 id="pane-title">Loans</h1>
+            <p class="lede" id="pane-lede">Who owes you, and how much is left.</p>
+          </div>
+          <div class="actions">
+            <button type="button" class="icon" id="archive-btn" aria-label="Archive" title="Archive">
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M2.5 4.5h11v2h-11v-2Zm1 2.5v5.5h8V7M5.5 9.5h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+              </svg>
+            </button>
+            <button type="button" class="icon" aria-label="Settings">
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.4"/>
+                <path d="M8 2.5v1.4M8 12.1v1.4M2.5 8h1.4M12.1 8h1.4M4.1 4.1l1 1M10.9 10.9l1 1M11.9 4.1l-1 1M5.1 10.9l-1 1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="dash" id="active-dash">
+          <div class="pie" aria-hidden="true"></div>
+          <div class="stats">
+            <div><span>Owed to you</span><strong id="owed">$255</strong></div>
+            <div><span>People</span><strong id="people">2</strong></div>
+          </div>
+        </div>
+
+        <ul class="list" id="active-list">
+          <li class="party" data-open="1">
+            <div class="head" data-toggle>
+              <span class="marker" style="background:#57AB5A"></span>
+              <span>
+                <span class="cat">Sam <span class="chev" data-chev>▾</span></span>
+                <span class="sub">2 payments</span>
+              </span>
+              <span class="amt">$180 left</span>
+              <button type="button" class="plus" aria-label="Add payment" title="Add payment">+</button>
+            </div>
+            <div class="body">
+              <div class="pay"><div>Cash repayment<div class="when">Dec 1</div></div><div class="val">−$40</div></div>
+              <div class="pay"><div>Transfer<div class="when">Nov 20</div></div><div class="val">−$30</div></div>
+            </div>
+          </li>
+          <li class="party" data-open="0">
+            <div class="head" data-toggle>
+              <span class="marker" style="background:#6CB6FF"></span>
+              <span>
+                <span class="cat">Jordan <span class="chev" data-chev>▸</span></span>
+                <span class="sub">No payments yet</span>
+              </span>
+              <span class="amt">$75 left</span>
+              <button type="button" class="plus" aria-label="Add payment">+</button>
+            </div>
+            <div class="body hidden">
+              <p style="margin:0;color:var(--muted);font-size:12px">Payments will show up here.</p>
+            </div>
+          </li>
+        </ul>
+
+        <ul class="list hidden" id="archive-list">
+          <li class="party done">
+            <div class="head" data-toggle>
+              <span class="marker" style="background:#8B949E"></span>
+              <span>
+                <span class="cat">Alex <span class="chev" data-chev>▸</span></span>
+                <span class="sub">Paid off · archived</span>
+              </span>
+              <span class="amt">$0 left</span>
+            </div>
+            <div class="body hidden">
+              <div class="pay"><div>Final payment<div class="when">Oct 3</div></div><div class="val">−$50</div></div>
+              <div class="pay"><div>Opened<div class="when">Sep 1</div></div><div class="val">$50</div></div>
+            </div>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </div>
+  <p class="note">
+    Landscape defaults to <strong>Loans</strong>. Tap a row to expand payments. One <strong>+</strong> per person adds a partial payment.
+    Collapse is a tiny ▸/▾ beside the name. Archive keeps settled history.
+  </p>
+  <script>
+    const archiveBtn = document.getElementById("archive-btn")
+    const activeList = document.getElementById("active-list")
+    const archiveList = document.getElementById("archive-list")
+    const title = document.getElementById("pane-title")
+    const lede = document.getElementById("pane-lede")
+    const dash = document.getElementById("active-dash")
+    let archive = false
+
+    archiveBtn.addEventListener("click", () => {
+      archive = !archive
+      archiveBtn.classList.toggle("on", archive)
+      activeList.classList.toggle("hidden", archive)
+      archiveList.classList.toggle("hidden", !archive)
+      dash.classList.toggle("hidden", archive)
+      title.textContent = archive ? "Archive" : "Loans"
+      lede.textContent = archive
+        ? "Settled loans stay here. History is kept."
+        : "Who owes you, and how much is left."
+    })
+
+    document.querySelectorAll(".party").forEach((party) => {
+      const body = party.querySelector(".body")
+      const chev = party.querySelector("[data-chev]")
+      const head = party.querySelector("[data-toggle]")
+      const plus = party.querySelector(".plus")
+      head.addEventListener("click", (event) => {
+        if (event.target.closest(".plus")) return
+        const open = party.getAttribute("data-open") === "1"
+        party.setAttribute("data-open", open ? "0" : "1")
+        body.classList.toggle("hidden", open)
+        if (chev) chev.textContent = open ? "▸" : "▾"
+      })
+      plus?.addEventListener("click", (event) => {
+        event.stopPropagation()
+        alert("Payment sheet would open here (amount + note + date).")
+      })
+    })
+  </script>
+</body>
+</html>

@@ -101,13 +101,32 @@ const sampleEntries: Entry[] = [
 ]
 
 const sampleDebts: Party[] = [
-  { id: "debt-card", name: "Credit card", amount: 1200_00, color: "#F47067" },
-  { id: "debt-friend", name: "Alex", amount: 250_00, color: "#F69D50" },
+  { id: "debt-card", name: "Credit card", amount: 1200_00, color: "#F47067", payments: [], archived: false, expanded: false },
+  { id: "debt-friend", name: "Alex", amount: 250_00, color: "#F69D50", payments: [], archived: false, expanded: false },
 ]
 
 const sampleLoans: Party[] = [
-  { id: "loan-sam", name: "Sam", amount: 180_00, color: "#57AB5A" },
-  { id: "loan-jordan", name: "Jordan", amount: 75_00, color: "#6CB6FF" },
+  {
+    id: "loan-sam",
+    name: "Sam",
+    amount: 180_00,
+    color: "#57AB5A",
+    payments: [
+      { id: "pay-sam-1", amount: 40_00, date: "2026-12-01", note: "Cash repayment" },
+      { id: "pay-sam-2", amount: 30_00, date: "2026-11-20", note: "Transfer" },
+    ],
+    archived: false,
+    expanded: true,
+  },
+  {
+    id: "loan-jordan",
+    name: "Jordan",
+    amount: 75_00,
+    color: "#6CB6FF",
+    payments: [],
+    archived: false,
+    expanded: false,
+  },
 ]
 
 export function loadCategories(): Category[] {

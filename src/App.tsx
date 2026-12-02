@@ -16,7 +16,7 @@ import {
   uploadDriveFile,
   type DriveSync,
 } from "./drive"
-import { CloseIcon, GearIcon, ListIcon, PlusIcon, SettingsIcon } from "./Icons"
+import { ArchiveIcon, CloseIcon, GearIcon, ListIcon, PlusIcon, SettingsIcon } from "./Icons"
 import { Logo } from "./Logo"
 import {
   loadCategories,
@@ -49,6 +49,8 @@ import {
   groupEntriesByDate,
   isoDate,
   newId,
+  applyPartyPayment,
+  removePartyPayment,
   nextCategoryColor,
   nextPartyColor,
   paneLabel,
@@ -63,6 +65,7 @@ import {
   type Entry,
   type Pane,
   type Party,
+  type PartyPayment,
   type SidePane,
 } from "./model"
 import { moneyStat, PieDash } from "./PieDash"
@@ -98,7 +101,7 @@ function storedSide(): SidePane {
   } catch {
     /* Storage can be blocked in a private window. */
   }
-  return "debts"
+  return "loans"
 }
 
 function storedBudgetWidth(): number {
@@ -127,8 +130,9 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [budgetSettingsOpen, setBudgetSettingsOpen] = useState(false)
   const [entriesOpen, setEntriesOpen] = useState(false)
-  const [partySettingsOpen, setPartySettingsOpen] = useState(false)
+  const [partyPanel, setPartyPanel] = useState<"list" | "archive" | "settings">("list")
   const [addingParty, setAddingParty] = useState(false)
+  const [paymentPartyId, setPaymentPartyId] = useState<string | null>(null)
   const [categories, setCategories] = useState<Category[]>(loadCategories)
   const [entries, setEntries] = useState<Entry[]>(loadEntries)
   const [debts, setDebts] = useState<Party[]>(loadDebts)
@@ -437,7 +441,7 @@ export function App() {
     setPane(next)
     setBudgetSettingsOpen(false)
     setEntriesOpen(false)
-    setPartySettingsOpen(false)
+    setPartyPanel("list")
     setAddingParty(false)
     if (next === "debts" || next === "loans") setSide(next)
   }
@@ -445,8 +449,9 @@ export function App() {
   function chooseSide(next: SidePane) {
     setSide(next)
     setPane(next)
-    setPartySettingsOpen(false)
+    setPartyPanel("list")
     setAddingParty(false)
+    setPaymentPartyId(null)
   }
 
   function startResize(event: ReactPointerEvent<HTMLDivElement>) {
@@ -479,6 +484,7 @@ export function App() {
   const spendCategory = categories.find((category) => category.id === spendCategoryId) ?? null
   const sideParties = side === "debts" ? debts : loans
   const setSideParties = side === "debts" ? setDebts : setLoans
+  const paymentParty = sideParties.find((party) => party.id === paymentPartyId) ?? null
 
   return (
     <div className="app" data-pane={pane}>
@@ -496,7 +502,7 @@ export function App() {
             onClick={() => {
               setBudgetSettingsOpen(false)
               setEntriesOpen(false)
-              setPartySettingsOpen(false)
+              setPartyPanel("list")
               setSettingsOpen(true)
             }}
           >
@@ -563,17 +569,22 @@ export function App() {
             <PartyPane
               kind={side}
               parties={sideParties}
-              onOpenSettings={() => setPartySettingsOpen(true)}
+              panel={partyPanel}
+              onPanel={setPartyPanel}
+              onChange={setSideParties}
+              onAddPayment={(id) => setPaymentPartyId(id)}
             />
           </div>
-          <button
-            type="button"
-            className="fab"
-            aria-label={side === "debts" ? "Add debt" : "Add loan"}
-            onClick={() => setAddingParty(true)}
-          >
-            <PlusIcon />
-          </button>
+          {partyPanel === "list" && (
+            <button
+              type="button"
+              className="fab"
+              aria-label={side === "debts" ? "Add debt" : "Add loan"}
+              onClick={() => setAddingParty(true)}
+            >
+              <PlusIcon />
+            </button>
+          )}
         </section>
       </div>
 
@@ -609,6 +620,20 @@ export function App() {
         />
       )}
 
+      {paymentParty && (
+        <PaymentSheet
+          kind={side}
+          party={paymentParty}
+          onClose={() => setPaymentPartyId(null)}
+          onSave={(payment) => {
+            setSideParties((current) =>
+              current.map((item) => (item.id === paymentParty.id ? applyPartyPayment(item, payment) : item)),
+            )
+            setPaymentPartyId(null)
+          }}
+        />
+      )}
+
       {entriesOpen && (
         <EntriesRegister
           monthLabel={monthLabel}
@@ -628,16 +653,6 @@ export function App() {
             setEntries((current) => current.filter((item) => item.categoryId !== id))
           }}
           onClose={() => setBudgetSettingsOpen(false)}
-        />
-      )}
-
-      {partySettingsOpen && (
-        <PartySettings
-          kind={side}
-          parties={sideParties}
-          onChange={setSideParties}
-          onRemove={(id) => setSideParties((current) => current.filter((item) => item.id !== id))}
-          onClose={() => setPartySettingsOpen(false)}
         />
       )}
 
@@ -780,17 +795,50 @@ function BudgetPane({
 function PartyPane({
   kind,
   parties,
-  onOpenSettings,
+  panel,
+  onPanel,
+  onChange,
+  onAddPayment,
 }: {
   kind: "debts" | "loans"
   parties: Party[]
-  onOpenSettings: () => void
+  panel: "list" | "archive" | "settings"
+  onPanel: (panel: "list" | "archive" | "settings") => void
+  onChange: (parties: Party[] | ((current: Party[]) => Party[])) => void
+  onAddPayment: (id: string) => void
 }) {
+  const [pendingRemovePayment, setPendingRemovePayment] = useState<{ partyId: string; payment: PartyPayment } | null>(null)
+  const [pendingArchive, setPendingArchive] = useState<{ party: Party; archive: boolean } | null>(null)
+  const [pendingDeleteForever, setPendingDeleteForever] = useState<Party | null>(null)
+  const active = parties.filter((party) => !party.archived)
+  const archived = parties.filter((party) => party.archived)
+  const visible = panel === "archive" ? archived : active
   const total = totalPartyAmount(parties)
-  const title = kind === "debts" ? "Debts" : "Loans"
-  const lede = kind === "debts" ? "Who you owe, and how much is left." : "Who owes you, and how much is left."
-  const emptyLabel = kind === "debts" ? "No debts yet." : "No loans yet."
+  const title =
+    panel === "archive" ? "Archive" : panel === "settings" ? (kind === "debts" ? "Debts settings" : "Loans settings") : kind === "debts" ? "Debts" : "Loans"
+  const lede =
+    panel === "archive"
+      ? kind === "debts"
+        ? "Settled debts stay here. History is kept."
+        : "Settled loans stay here. History is kept."
+      : panel === "settings"
+        ? kind === "debts"
+          ? "Edit active debts. Archive is separate."
+          : "Edit active loans. Archive is separate."
+        : kind === "debts"
+          ? "Who you owe, and how much is left."
+          : "Who owes you, and how much is left."
+  const emptyLabel =
+    panel === "archive" ? "Nothing archived yet." : kind === "debts" ? "No debts yet." : "No loans yet."
   const totalLabel = kind === "debts" ? "You owe" : "Owed to you"
+
+  function patchParty(id: string, patch: Partial<Party>) {
+    onChange((current) => current.map((party) => (party.id === id ? { ...party, ...patch } : party)))
+  }
+
+  function togglePanel(next: "archive" | "settings") {
+    onPanel(panel === next ? "list" : next)
+  }
 
   return (
     <div className="pane-body">
@@ -799,42 +847,195 @@ function PartyPane({
           <h1 className="phone-only-title">{title}</h1>
           <p className="lede">{lede}</p>
         </div>
-        <button type="button" className="icon-btn" aria-label={`${title} settings`} onClick={onOpenSettings}>
-          <GearIcon />
-        </button>
+        <div className="pane-actions">
+          <button
+            type="button"
+            className={panel === "archive" ? "icon-btn on" : "icon-btn"}
+            aria-label="Archive"
+            aria-pressed={panel === "archive"}
+            onClick={() => togglePanel("archive")}
+          >
+            <ArchiveIcon />
+          </button>
+          <button
+            type="button"
+            className={panel === "settings" ? "icon-btn on" : "icon-btn"}
+            aria-label={`${kind === "debts" ? "Debts" : "Loans"} settings`}
+            aria-pressed={panel === "settings"}
+            onClick={() => togglePanel("settings")}
+          >
+            <GearIcon />
+          </button>
+        </div>
       </div>
 
-      <PieDash
-        label={title}
-        slices={parties
-          .filter((party) => party.amount > 0)
-          .map((party) => ({ id: party.id, label: party.name, value: party.amount, color: party.color }))}
-        stats={[
-          moneyStat(totalLabel, total),
-          { label: "People", value: String(parties.length) },
-        ]}
-      />
-
-      {parties.length === 0 ? (
-        <div className="empty">
-          <p>{emptyLabel}</p>
-        </div>
+      {panel === "settings" ? (
+        <PartySettings
+          kind={kind}
+          parties={parties}
+          onChange={onChange}
+          onRemove={(id) => onChange((current) => current.filter((item) => item.id !== id))}
+        />
       ) : (
-        <ul className="category-list">
-          {parties.map((party) => (
-            <li key={party.id}>
-              <div className="party-card">
-                <span className="marker" style={{ background: party.color }} aria-hidden="true" />
-                <div className="category-body">
-                  <div className="category-main">
-                    <span className="cat">{party.name}</span>
-                    <span className="amt">{formatMoney(party.amount)}</span>
-                  </div>
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <>
+          {panel === "list" && (
+            <PieDash
+              label={title}
+              slices={active
+                .filter((party) => party.amount > 0)
+                .map((party) => ({ id: party.id, label: party.name, value: party.amount, color: party.color }))}
+              stats={[
+                moneyStat(totalLabel, total),
+                { label: "People", value: String(active.length) },
+              ]}
+            />
+          )}
+
+          {visible.length === 0 ? (
+            <div className="empty">
+              <p>{emptyLabel}</p>
+            </div>
+          ) : (
+            <ul className="category-list">
+              {visible.map((party) => {
+                const paymentCount = party.payments.length
+                return (
+                  <li key={party.id} className={party.expanded ? "party-item open" : "party-item"}>
+                    <div className={`party-card${party.amount === 0 ? " settled" : ""}`}>
+                      <button
+                        type="button"
+                        className="party-main"
+                        onClick={() => patchParty(party.id, { expanded: !party.expanded })}
+                        aria-expanded={party.expanded}
+                      >
+                        <span className="marker" style={{ background: party.color }} aria-hidden="true" />
+                        <span className="category-body">
+                          <span className="cat">
+                            {party.name}
+                            <span className="party-chev" aria-hidden="true">{party.expanded ? "▾" : "▸"}</span>
+                          </span>
+                          <span className="party-sub">
+                            {paymentCount === 0
+                              ? "No payments yet"
+                              : `${paymentCount} ${paymentCount === 1 ? "payment" : "payments"}`}
+                          </span>
+                        </span>
+                      </button>
+                      <span className="party-amt">{party.amount === 0 ? "Paid" : `${formatMoney(party.amount)} left`}</span>
+                      {!party.archived && party.amount > 0 && (
+                        <button
+                          type="button"
+                          className="party-pay-btn"
+                          aria-label={`Add payment for ${party.name}`}
+                          onClick={() => onAddPayment(party.id)}
+                        >
+                          <PlusIcon />
+                        </button>
+                      )}
+                    </div>
+                    {party.expanded && (
+                      <div className="party-payments">
+                        {party.payments.length === 0 ? (
+                          <p className="party-pay-empty">Payments will show up here.</p>
+                        ) : (
+                          party.payments.map((payment) => (
+                            <SwipePaymentRow
+                              key={payment.id}
+                              payment={payment}
+                              disabled={party.archived}
+                              onDelete={() => setPendingRemovePayment({ partyId: party.id, payment })}
+                            />
+                          ))
+                        )}
+                        {!party.archived && party.amount === 0 && (
+                          <button
+                            type="button"
+                            className="party-archive-link"
+                            onClick={() => setPendingArchive({ party, archive: true })}
+                          >
+                            Move to archive
+                          </button>
+                        )}
+                        {party.archived && (
+                          <div className="party-archive-actions">
+                            <button
+                              type="button"
+                              className="party-archive-link"
+                              onClick={() => setPendingArchive({ party, archive: false })}
+                            >
+                              Restore
+                            </button>
+                            <button
+                              type="button"
+                              className="party-archive-link danger"
+                              onClick={() => setPendingDeleteForever(party)}
+                            >
+                              Delete forever
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </>
+      )}
+
+      {pendingRemovePayment && (
+        <ConfirmDialog
+          title="Remove this payment?"
+          detail={`${formatMoney(pendingRemovePayment.payment.amount)} will go back onto ${
+            parties.find((party) => party.id === pendingRemovePayment.partyId)?.name ?? "the balance"
+          }.`}
+          confirmLabel="Remove"
+          onCancel={() => setPendingRemovePayment(null)}
+          onConfirm={() => {
+            onChange((current) =>
+              current.map((party) =>
+                party.id === pendingRemovePayment.partyId
+                  ? removePartyPayment(party, pendingRemovePayment.payment.id)
+                  : party,
+              ),
+            )
+            setPendingRemovePayment(null)
+          }}
+        />
+      )}
+
+      {pendingArchive && (
+        <ConfirmDialog
+          title={pendingArchive.archive ? "Move to archive?" : "Restore from archive?"}
+          detail={
+            pendingArchive.archive
+              ? `${pendingArchive.party.name} will leave the active list. Payment history stays.`
+              : `${pendingArchive.party.name} will return to the active list.`
+          }
+          confirmLabel={pendingArchive.archive ? "Archive" : "Restore"}
+          onCancel={() => setPendingArchive(null)}
+          onConfirm={() => {
+            patchParty(pendingArchive.party.id, {
+              archived: pendingArchive.archive,
+              expanded: pendingArchive.archive ? false : pendingArchive.party.expanded,
+            })
+            setPendingArchive(null)
+          }}
+        />
+      )}
+
+      {pendingDeleteForever && (
+        <ConfirmDialog
+          title="Delete forever?"
+          detail={`${pendingDeleteForever.name} and all payment history will be permanently removed.`}
+          confirmLabel="Delete forever"
+          onCancel={() => setPendingDeleteForever(null)}
+          onConfirm={() => {
+            onChange((current) => current.filter((party) => party.id !== pendingDeleteForever.id))
+            setPendingDeleteForever(null)
+          }}
+        />
       )}
     </div>
   )
@@ -1116,37 +1317,123 @@ function PartySettings({
   parties,
   onChange,
   onRemove,
-  onClose,
 }: {
   kind: "debts" | "loans"
   parties: Party[]
-  onChange: (parties: Party[]) => void
+  onChange: (parties: Party[] | ((current: Party[]) => Party[])) => void
   onRemove: (id: string) => void
-  onClose: () => void
 }) {
+  const active = useMemo(() => parties.filter((party) => !party.archived), [parties])
+  const [drafts, setDrafts] = useState<Record<string, { name: string; amount: string }>>({})
   const [colorEdit, setColorEdit] = useState<{ id: string; label: string; value: string } | null>(null)
-  const [pendingRemove, setPendingRemove] = useState<Party | null>(null)
-  const title = kind === "debts" ? "Debts settings" : "Loans settings"
-  const emptyLabel = kind === "debts" ? "No debts yet" : "No loans yet"
+  const [pending, setPending] = useState<
+    | { type: "remove"; party: Party }
+    | { type: "name"; party: Party; value: string }
+    | { type: "amount"; party: Party; value: number }
+    | { type: "color"; party: Party; value: string }
+    | null
+  >(null)
+  const emptyLabel = kind === "debts" ? "No active debts" : "No active loans"
   const noun = kind === "debts" ? "debt" : "loan"
 
+  useEffect(() => {
+    setDrafts((current) => {
+      const next: Record<string, { name: string; amount: string }> = {}
+      for (const party of active) {
+        next[party.id] = current[party.id] ?? {
+          name: party.name,
+          amount: party.amount ? (party.amount / 100).toString() : "",
+        }
+      }
+      return next
+    })
+  }, [active])
+
+  function draftFor(party: Party) {
+    return drafts[party.id] ?? {
+      name: party.name,
+      amount: party.amount ? (party.amount / 100).toString() : "",
+    }
+  }
+
+  function patchDraft(id: string, patch: Partial<{ name: string; amount: string }>) {
+    setDrafts((current) => ({
+      ...current,
+      [id]: { ...current[id], ...patch },
+    }))
+  }
+
+  function commitPending() {
+    if (!pending) return
+    if (pending.type === "remove") {
+      onRemove(pending.party.id)
+    } else if (pending.type === "name") {
+      onChange((current) =>
+        current.map((item) => (item.id === pending.party.id ? { ...item, name: pending.value } : item)),
+      )
+      patchDraft(pending.party.id, { name: pending.value })
+    } else if (pending.type === "amount") {
+      onChange((current) =>
+        current.map((item) => (item.id === pending.party.id ? { ...item, amount: pending.value } : item)),
+      )
+      patchDraft(pending.party.id, { amount: pending.value ? (pending.value / 100).toString() : "" })
+    } else {
+      onChange((current) =>
+        current.map((item) => (item.id === pending.party.id ? { ...item, color: pending.value } : item)),
+      )
+    }
+    setPending(null)
+  }
+
+  function cancelPending() {
+    if (pending?.type === "name" || pending?.type === "amount") {
+      patchDraft(pending.party.id, {
+        name: pending.party.name,
+        amount: pending.party.amount ? (pending.party.amount / 100).toString() : "",
+      })
+    }
+    setPending(null)
+  }
+
+  const confirmCopy =
+    pending?.type === "remove"
+      ? {
+          title: `Remove this ${noun}?`,
+          detail: `${pending.party.name} and its payment history will be removed.`,
+          confirmLabel: "Remove",
+        }
+      : pending?.type === "name"
+        ? {
+            title: "Change name?",
+            detail: `Rename ${pending.party.name} to ${pending.value}.`,
+            confirmLabel: "Change",
+          }
+        : pending?.type === "amount"
+          ? {
+              title: "Change amount left?",
+              detail: `Set ${pending.party.name} to ${formatMoney(pending.value)}. This does not add a payment.`,
+              confirmLabel: "Change",
+            }
+          : pending?.type === "color"
+            ? {
+                title: "Change color?",
+                detail: `Update the color for ${pending.party.name}.`,
+                confirmLabel: "Change",
+              }
+            : null
+
   return (
-    <div className="settings">
-      <header className="toolbar">
-        <strong className="settings-title">{title}</strong>
-        <button type="button" className="settings-close" aria-label="Close" onClick={onClose}>
-          <CloseIcon />
-        </button>
-      </header>
-      <div className="settings-body">
-        <p className="settings-label">{kind === "debts" ? "Who you owe" : "Who owes you"}</p>
-        <div className="settings-card">
-          {parties.length === 0 && (
-            <div className="settings-row">
-              <span className="opt-sub">{emptyLabel}</span>
-            </div>
-          )}
-          {parties.map((party) => (
+    <div className="party-settings">
+      <p className="settings-label">{kind === "debts" ? "Who you owe" : "Who owes you"}</p>
+      <div className="settings-card">
+        {active.length === 0 && (
+          <div className="settings-row">
+            <span className="opt-sub">{emptyLabel}</span>
+          </div>
+        )}
+        {active.map((party) => {
+          const draft = draftFor(party)
+          return (
             <div className="settings-row category-settings-row" key={party.id}>
               <button
                 type="button"
@@ -1157,34 +1444,46 @@ function PartySettings({
               />
               <input
                 className="cat-input"
-                value={party.name}
+                value={draft.name}
                 aria-label="Name"
-                onChange={(event) =>
-                  onChange(parties.map((item) => (item.id === party.id ? { ...item, name: event.target.value } : item)))
-                }
+                onChange={(event) => patchDraft(party.id, { name: event.target.value })}
+                onBlur={() => {
+                  const next = draft.name.trim()
+                  if (!next || next === party.name) {
+                    if (next !== draft.name) patchDraft(party.id, { name: party.name })
+                    return
+                  }
+                  setPending({ type: "name", party, value: next })
+                }}
               />
               <input
                 className="limit-input"
                 inputMode="decimal"
                 placeholder="Amount"
-                value={party.amount ? (party.amount / 100).toString() : ""}
+                value={draft.amount}
                 aria-label={`${party.name} amount`}
-                onChange={(event) => {
-                  const parsed = parseMoneyInput(event.target.value)
-                  onChange(parties.map((item) => (item.id === party.id ? { ...item, amount: parsed ?? 0 } : item)))
+                onChange={(event) => patchDraft(party.id, { amount: event.target.value })}
+                onBlur={() => {
+                  const parsed = parseMoneyInput(draft.amount)
+                  if (parsed == null) {
+                    patchDraft(party.id, { amount: party.amount ? (party.amount / 100).toString() : "" })
+                    return
+                  }
+                  if (parsed === party.amount) return
+                  setPending({ type: "amount", party, value: parsed })
                 }}
               />
               <button
                 type="button"
                 className="remove-btn"
                 aria-label={`Remove ${party.name}`}
-                onClick={() => setPendingRemove(party)}
+                onClick={() => setPending({ type: "remove", party })}
               >
                 Remove
               </button>
             </div>
-          ))}
-        </div>
+          )
+        })}
       </div>
 
       {colorEdit && (
@@ -1193,24 +1492,92 @@ function PartySettings({
           value={colorEdit.value}
           onClose={() => setColorEdit(null)}
           onSave={(hex) => {
-            onChange(parties.map((item) => (item.id === colorEdit.id ? { ...item, color: hex } : item)))
+            const party = active.find((item) => item.id === colorEdit.id)
             setColorEdit(null)
+            if (!party || party.color === hex) return
+            setPending({ type: "color", party, value: hex })
           }}
         />
       )}
 
-      {pendingRemove && (
+      {pending && confirmCopy && (
         <ConfirmDialog
-          title={`Remove this ${noun}?`}
-          detail={`${pendingRemove.name} will be removed.`}
-          confirmLabel="Remove"
-          onCancel={() => setPendingRemove(null)}
-          onConfirm={() => {
-            onRemove(pendingRemove.id)
-            setPendingRemove(null)
-          }}
+          title={confirmCopy.title}
+          detail={confirmCopy.detail}
+          confirmLabel={confirmCopy.confirmLabel}
+          onCancel={cancelPending}
+          onConfirm={commitPending}
         />
       )}
+    </div>
+  )
+}
+
+function SwipePaymentRow({
+  payment,
+  disabled,
+  onDelete,
+}: {
+  payment: PartyPayment
+  disabled?: boolean
+  onDelete: () => void
+}) {
+  const [offset, setOffset] = useState(0)
+  const [dragging, setDragging] = useState(false)
+  const startX = useRef(0)
+  const startOffset = useRef(0)
+  const opened = offset <= -72
+
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (disabled) return
+    startX.current = event.clientX
+    startOffset.current = offset
+    setDragging(true)
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!dragging) return
+    const delta = event.clientX - startX.current
+    const next = Math.min(0, Math.max(-88, startOffset.current + delta))
+    setOffset(next)
+  }
+
+  function endDrag() {
+    if (!dragging) return
+    setDragging(false)
+    setOffset((current) => (current <= -48 ? -72 : 0))
+  }
+
+  return (
+    <div className={`party-pay-swipe${disabled ? " locked" : ""}`}>
+      {!disabled && (
+        <button
+          type="button"
+          className="party-pay-delete"
+          tabIndex={opened ? 0 : -1}
+          onClick={() => {
+            setOffset(0)
+            onDelete()
+          }}
+        >
+          Delete
+        </button>
+      )}
+      <div
+        className={`party-pay-row${dragging ? " dragging" : ""}`}
+        style={{ transform: `translateX(${offset}px)` }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+      >
+        <div>
+          <span className="party-pay-note">{payment.note || "Payment"}</span>
+          <span className="party-pay-when">{formatMonthDay(payment.date)}</span>
+        </div>
+        <span className="party-pay-amt">−{formatMoney(payment.amount)}</span>
+      </div>
     </div>
   )
 }
@@ -1347,6 +1714,92 @@ function SpendSheet({
   )
 }
 
+function PaymentSheet({
+  kind,
+  party,
+  onClose,
+  onSave,
+}: {
+  kind: "debts" | "loans"
+  party: Party
+  onClose: () => void
+  onSave: (payment: { amount: number; date: string; note: string }) => void
+}) {
+  const [amount, setAmount] = useState("")
+  const [note, setNote] = useState("")
+  const amountRef = useRef<HTMLInputElement>(null)
+  const parsed = useMemo(() => parseMoneyInput(amount), [amount])
+  const popup = usePopupExit(onClose)
+  const tooMuch = parsed != null && parsed > party.amount
+
+  useEffect(() => {
+    const field = amountRef.current
+    if (!field) return
+    field.focus()
+    field.select()
+  }, [])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      event.stopImmediatePropagation()
+      popup.finish()
+    }
+    document.addEventListener("keydown", onKey, true)
+    return () => document.removeEventListener("keydown", onKey, true)
+  }, [popup.finish])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (parsed == null || parsed <= 0 || parsed > party.amount) return
+    onSave({ amount: parsed, date: today, note: note.trim() })
+  }
+
+  return (
+    <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+      <form
+        className={popup.leaving ? "picker-card leaving" : "picker-card"}
+        onMouseDown={(event) => event.stopPropagation()}
+        onSubmit={submit}
+      >
+        <h2>Add payment</h2>
+        <p className="sheet-note">
+          {party.name} · {formatMoney(party.amount)} left on this {kind === "debts" ? "debt" : "loan"}.
+        </p>
+        <label className="field-label">
+          Amount
+          <input
+            ref={amountRef}
+            className="popup-field"
+            inputMode="decimal"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            placeholder="0.00"
+          />
+        </label>
+        {tooMuch && <p className="storage-note">Can’t be more than what’s left.</p>}
+        <label className="field-label">
+          Note
+          <textarea
+            className="popup-field popup-note"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="Optional"
+            rows={3}
+          />
+        </label>
+        <div className="picker-actions">
+          <span />
+          <div className="picker-actions-right">
+            <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
+            <button type="submit" className="save-btn" disabled={parsed == null || parsed <= 0 || tooMuch}>Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 function PartySheet({
   kind,
   suggestedColor,
@@ -1382,7 +1835,15 @@ function PartySheet({
     event.preventDefault()
     const trimmed = name.trim()
     if (!trimmed || parsed == null || parsed <= 0) return
-    onSave({ id: newId(), name: trimmed, amount: parsed, color })
+    onSave({
+      id: newId(),
+      name: trimmed,
+      amount: parsed,
+      color,
+      payments: [],
+      archived: false,
+      expanded: false,
+    })
   }
 
   return (
