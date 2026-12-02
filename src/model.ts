@@ -123,6 +123,11 @@ export function isoDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
+export function parseIso(iso: string): Date {
+  const [year, month, day] = iso.split("-").map(Number)
+  return new Date(year, month - 1, day)
+}
+
 export function formatToolbarDate(date: Date): string {
   return date.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })
 }
