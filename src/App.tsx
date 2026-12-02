@@ -640,6 +640,10 @@ export function App() {
           monthLabel={monthLabel}
           categories={categories}
           entries={entries}
+          onUpdate={(entry) =>
+            setEntries((current) => current.map((item) => (item.id === entry.id ? entry : item)))
+          }
+          onRemove={(id) => setEntries((current) => current.filter((item) => item.id !== id))}
           onClose={() => setEntriesOpen(false)}
         />
       )}
@@ -1051,15 +1055,20 @@ function EntriesRegister({
   monthLabel,
   categories,
   entries,
+  onUpdate,
+  onRemove,
   onClose,
 }: {
   monthLabel: string
   categories: Category[]
   entries: Entry[]
+  onUpdate: (entry: Entry) => void
+  onRemove: (id: string) => void
   onClose: () => void
 }) {
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [todayOnly, setTodayOnly] = useState(false)
+  const [editing, setEditing] = useState<Entry | null>(null)
   const byId = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories])
   const monthEntries = useMemo(() => entriesInMonth(entries), [entries])
   const visible = useMemo(
@@ -1068,6 +1077,7 @@ function EntriesRegister({
   )
   const groups = useMemo(() => groupEntriesByDate(visible), [visible])
   const filteredTotal = totalSpent(visible)
+  const editingLive = editing ? entries.find((entry) => entry.id === editing.id) ?? null : null
 
   return (
     <div className="settings">
@@ -1142,17 +1152,19 @@ function EntriesRegister({
                   {group.entries.map((entry) => {
                     const category = byId.get(entry.categoryId)
                     return (
-                      <li key={entry.id} className="entry-row">
-                        <span
-                          className="marker"
-                          style={{ background: category?.color ?? "#8B949E" }}
-                          aria-hidden="true"
-                        />
-                        <div className="entry-copy">
-                          <strong>{category?.name ?? "Removed category"}</strong>
-                          {entry.note ? <span className="entry-note">{entry.note}</span> : null}
-                        </div>
-                        <span className="amt">{formatMoney(entry.amount)}</span>
+                      <li key={entry.id}>
+                        <button type="button" className="entry-row" onClick={() => setEditing(entry)}>
+                          <span
+                            className="marker"
+                            style={{ background: category?.color ?? "#8B949E" }}
+                            aria-hidden="true"
+                          />
+                          <div className="entry-copy">
+                            <strong>{category?.name ?? "Removed category"}</strong>
+                            {entry.note ? <span className="entry-note">{entry.note}</span> : null}
+                          </div>
+                          <span className="amt">{formatMoney(entry.amount)}</span>
+                        </button>
                       </li>
                     )
                   })}
@@ -1162,6 +1174,22 @@ function EntriesRegister({
           </div>
         )}
       </div>
+
+      {editingLive && (
+        <EditEntrySheet
+          entry={editingLive}
+          categories={categories}
+          onClose={() => setEditing(null)}
+          onSave={(next) => {
+            onUpdate(next)
+            setEditing(null)
+          }}
+          onRemove={() => {
+            onRemove(editingLive.id)
+            setEditing(null)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -1674,6 +1702,146 @@ function ConfirmDialog({
         </div>
       </div>
     </div>
+  )
+}
+
+function EditEntrySheet({
+  entry,
+  categories,
+  onClose,
+  onSave,
+  onRemove,
+}: {
+  entry: Entry
+  categories: Category[]
+  onClose: () => void
+  onSave: (entry: Entry) => void
+  onRemove: () => void
+}) {
+  const [categoryId, setCategoryId] = useState(entry.categoryId)
+  const [amount, setAmount] = useState(() => (entry.amount / 100).toString())
+  const [date, setDate] = useState(entry.date)
+  const [note, setNote] = useState(entry.note)
+  const [dateOpen, setDateOpen] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const amountRef = useRef<HTMLInputElement>(null)
+  const parsed = useMemo(() => parseMoneyInput(amount), [amount])
+  const popup = usePopupExit(onClose)
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(date)
+  const categoryOk = categories.some((category) => category.id === categoryId)
+
+  useEffect(() => {
+    const field = amountRef.current
+    if (!field) return
+    field.focus()
+    field.select()
+  }, [])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      event.stopImmediatePropagation()
+      if (dateOpen || confirmRemove) return
+      popup.finish()
+    }
+    document.addEventListener("keydown", onKey, true)
+    return () => document.removeEventListener("keydown", onKey, true)
+  }, [popup.finish, dateOpen, confirmRemove])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (parsed == null || parsed <= 0 || !dateOk || !categoryOk) return
+    onSave({ ...entry, categoryId, amount: parsed, date, note: note.trim() })
+  }
+
+  return (
+    <>
+      <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+        <form
+          className={popup.leaving ? "picker-card leaving" : "picker-card"}
+          onMouseDown={(event) => event.stopPropagation()}
+          onSubmit={submit}
+        >
+          <h2>Edit entry</h2>
+          <label className="field-label">
+            Category
+            <select
+              className="popup-field"
+              value={categoryId}
+              onChange={(event) => setCategoryId(event.target.value)}
+            >
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field-label">
+            Amount
+            <input
+              ref={amountRef}
+              className="popup-field"
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              placeholder="0.00"
+            />
+          </label>
+          <label className="field-label">
+            Date
+            <button type="button" className="date-btn" onClick={() => setDateOpen(true)}>
+              {formatMonthDay(date)}
+            </button>
+          </label>
+          <label className="field-label">
+            Note
+            <textarea
+              className="popup-field popup-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="Optional"
+              rows={3}
+            />
+          </label>
+          <div className="picker-actions">
+            <button type="button" className="text-danger" onClick={() => setConfirmRemove(true)}>
+              Delete
+            </button>
+            <div className="picker-actions-right">
+              <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
+              <button
+                type="submit"
+                className="save-btn"
+                disabled={parsed == null || parsed <= 0 || !dateOk || !categoryOk}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+      {dateOpen && (
+        <DateDialog
+          label="Entry date"
+          value={date}
+          onClose={() => setDateOpen(false)}
+          onSave={(iso) => {
+            if (iso) setDate(iso)
+            setDateOpen(false)
+          }}
+        />
+      )}
+      {confirmRemove && (
+        <ConfirmDialog
+          title="Delete this entry?"
+          detail={`${formatMoney(entry.amount)} will be removed from this month.`}
+          confirmLabel="Delete"
+          onCancel={() => setConfirmRemove(false)}
+          onConfirm={onRemove}
+        />
+      )}
+    </>
   )
 }
 

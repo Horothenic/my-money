@@ -1260,14 +1260,35 @@ button.marker-btn {
 }
 
 .entry-row {
+  width: 100%;
   display: flex;
   align-items: stretch;
   gap: 12px;
+  margin: 0;
   padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.entry-row + .entry-row {
+.entry-row:hover {
+  background: color-mix(in srgb, var(--row) 70%, transparent);
+}
+
+.entry-row:active {
+  background: var(--row);
+}
+
+.entry-rows > li + li .entry-row {
   border-top: 1px solid var(--line);
+}
+
+.popup-field option {
+  background: var(--raised);
+  color: var(--text);
 }
 
 .entry-copy {
