@@ -1,5 +1,8 @@
 import { useEffect, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { isoDate, parseIso } from "./model"
 import { usePopupExit } from "./popupExit"
+
+const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"]
 
 export function ColorDialog({
   label,
@@ -96,6 +99,103 @@ export function ColorDialog({
       </div>
     </div>
   )
+}
+
+export function DateDialog({
+  label,
+  value,
+  optional,
+  onSave,
+  onClose,
+}: {
+  label: string
+  value: string | null
+  optional?: boolean
+  onSave: (iso: string | null) => void
+  onClose: () => void
+}) {
+  const initial = parseIso(value ?? isoDate(new Date()))
+  const [cursor, setCursor] = useState({ year: initial.getFullYear(), month: initial.getMonth() })
+  const [selected, setSelected] = useState(value ?? isoDate(initial))
+  const [slide, setSlide] = useState<"from-left" | "from-right" | null>("from-right")
+  const todayIso = isoDate(new Date())
+  const popup = usePopupExit(onClose)
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      event.stopImmediatePropagation()
+      popup.finish()
+    }
+    document.addEventListener("keydown", onKey, true)
+    return () => document.removeEventListener("keydown", onKey, true)
+  }, [popup.finish])
+
+  const cells = monthCells(cursor.year, cursor.month)
+  const title = new Date(cursor.year, cursor.month, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" })
+
+  function shift(delta: number) {
+    const next = new Date(cursor.year, cursor.month + delta, 1)
+    setSlide(delta < 0 ? "from-left" : "from-right")
+    setCursor({ year: next.getFullYear(), month: next.getMonth() })
+  }
+
+  return (
+    <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+      <div
+        className={popup.leaving ? "picker-card leaving" : "picker-card"}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <h2>{label}</h2>
+        <div className="month-bar">
+          <button type="button" className="month-nav" aria-label="Previous month" onClick={() => shift(-1)}>‹</button>
+          <span>{title}</span>
+          <button type="button" className="month-nav" aria-label="Next month" onClick={() => shift(1)}>›</button>
+        </div>
+        <div className={slide ? `cal ${slide}` : "cal"} key={`${cursor.year}-${cursor.month}`}>
+          {WEEKDAYS.map((day, index) => (
+            <span className="dow" key={`${day}-${index}`}>{day}</span>
+          ))}
+          {cells.map((cell, index) =>
+            cell ? (
+              <button
+                key={cell.iso}
+                type="button"
+                className={cell.iso === selected ? "on" : cell.iso === todayIso ? "today" : undefined}
+                onClick={() => setSelected(cell.iso)}
+              >
+                {cell.day}
+              </button>
+            ) : (
+              <span key={`empty-${index}`} />
+            ),
+          )}
+        </div>
+        <div className="picker-actions">
+          {optional ? (
+            <button type="button" className="menu-btn" onClick={() => { onSave(null); popup.finish() }}>Clear</button>
+          ) : (
+            <span />
+          )}
+          <div className="picker-actions-right">
+            <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
+            <button type="button" className="save-btn" onClick={() => { onSave(selected); popup.finish() }}>Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function monthCells(year: number, month: number): Array<{ iso: string; day: number } | null> {
+  const first = new Date(year, month, 1).getDay()
+  const count = new Date(year, month + 1, 0).getDate()
+  const cells: Array<{ iso: string; day: number } | null> = Array.from({ length: first }, () => null)
+  for (let day = 1; day <= count; day += 1) cells.push({ day, iso: isoDate(new Date(year, month, day)) })
+  return cells
 }
 
 function clamp(value: number): number {
