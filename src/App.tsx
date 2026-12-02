@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from "react"
-import { moneyDocumentFromState, serializeMoney, type MoneyDocument } from "./document"
+import { emptyMoneyDocument, moneyDocumentFromState, serializeMoney, type MoneyDocument } from "./document"
 import {
   claimDriveSessionFromUrl,
   clearDriveToken,
@@ -350,13 +350,16 @@ export function App() {
     try {
       const token = await requestDriveToken("select_account")
       if (connectGen.current !== gen) return
-      const doc = moneyDocumentFromState({ categories, entries, debts, loans })
-      const sync = await openDriveMoney(token, doc, driveFileRef.current, driveBaseRef.current)
+      // First Drive connect starts empty so demo/browser data is not pushed up.
+      // If Drive already has my-money.json, that file wins via sync.
+      const doc = emptyMoneyDocument()
+      const sync = await openDriveMoney(token, doc, null, null)
       if (connectGen.current !== gen) return
       sourceRef.current = "drive"
       setSource("drive")
       saveSource("drive")
       applyDriveSync(sync, doc)
+      if (sync.kind === "in-sync") applyDocument(doc)
       setSettingsOpen(false)
     } catch (error) {
       if (!driveSignInCancelled(error)) {
@@ -609,7 +612,12 @@ export function App() {
       {budgetSettingsOpen && (
         <BudgetSettings
           categories={categories}
+          entries={entries}
           onChange={setCategories}
+          onRemove={(id) => {
+            setCategories((current) => current.filter((item) => item.id !== id))
+            setEntries((current) => current.filter((item) => item.categoryId !== id))
+          }}
           onClose={() => setBudgetSettingsOpen(false)}
         />
       )}
@@ -619,6 +627,7 @@ export function App() {
           kind={side}
           parties={sideParties}
           onChange={setSideParties}
+          onRemove={(id) => setSideParties((current) => current.filter((item) => item.id !== id))}
           onClose={() => setPartySettingsOpen(false)}
         />
       )}
@@ -943,17 +952,22 @@ function EntriesRegister({
 
 function BudgetSettings({
   categories,
+  entries,
   onChange,
+  onRemove,
   onClose,
 }: {
   categories: Category[]
+  entries: Entry[]
   onChange: (categories: Category[]) => void
+  onRemove: (id: string) => void
   onClose: () => void
 }) {
   const [draftName, setDraftName] = useState("")
   const [draftLimit, setDraftLimit] = useState("")
   const [draftColor, setDraftColor] = useState(() => nextCategoryColor(categories))
   const [colorEdit, setColorEdit] = useState<{ id: string | "draft"; label: string; value: string } | null>(null)
+  const [pendingRemove, setPendingRemove] = useState<Category | null>(null)
 
   function addCategory(event: FormEvent) {
     event.preventDefault()
@@ -966,6 +980,10 @@ function BudgetSettings({
     setDraftLimit("")
     setDraftColor(nextCategoryColor(next))
   }
+
+  const pendingEntryCount = pendingRemove
+    ? entries.filter((entry) => entry.categoryId === pendingRemove.id).length
+    : 0
 
   return (
     <div className="settings">
@@ -1015,7 +1033,7 @@ function BudgetSettings({
                 type="button"
                 className="remove-btn"
                 aria-label={`Remove ${category.name}`}
-                onClick={() => onChange(categories.filter((item) => item.id !== category.id))}
+                onClick={() => setPendingRemove(category)}
               >
                 Remove
               </button>
@@ -1063,6 +1081,23 @@ function BudgetSettings({
           }}
         />
       )}
+
+      {pendingRemove && (
+        <ConfirmDialog
+          title="Remove this category?"
+          detail={
+            pendingEntryCount > 0
+              ? `${pendingRemove.name} and its ${pendingEntryCount} ${pendingEntryCount === 1 ? "entry" : "entries"} will be removed.`
+              : `${pendingRemove.name} will be removed.`
+          }
+          confirmLabel="Remove"
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={() => {
+            onRemove(pendingRemove.id)
+            setPendingRemove(null)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -1071,16 +1106,20 @@ function PartySettings({
   kind,
   parties,
   onChange,
+  onRemove,
   onClose,
 }: {
   kind: "debts" | "loans"
   parties: Party[]
   onChange: (parties: Party[]) => void
+  onRemove: (id: string) => void
   onClose: () => void
 }) {
   const [colorEdit, setColorEdit] = useState<{ id: string; label: string; value: string } | null>(null)
+  const [pendingRemove, setPendingRemove] = useState<Party | null>(null)
   const title = kind === "debts" ? "Debts settings" : "Loans settings"
   const emptyLabel = kind === "debts" ? "No debts yet" : "No loans yet"
+  const noun = kind === "debts" ? "debt" : "loan"
 
   return (
     <div className="settings">
@@ -1130,7 +1169,7 @@ function PartySettings({
                 type="button"
                 className="remove-btn"
                 aria-label={`Remove ${party.name}`}
-                onClick={() => onChange(parties.filter((item) => item.id !== party.id))}
+                onClick={() => setPendingRemove(party)}
               >
                 Remove
               </button>
@@ -1150,6 +1189,71 @@ function PartySettings({
           }}
         />
       )}
+
+      {pendingRemove && (
+        <ConfirmDialog
+          title={`Remove this ${noun}?`}
+          detail={`${pendingRemove.name} will be removed.`}
+          confirmLabel="Remove"
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={() => {
+            onRemove(pendingRemove.id)
+            setPendingRemove(null)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function ConfirmDialog({
+  title,
+  detail,
+  confirmLabel,
+  onCancel,
+  onConfirm,
+}: {
+  title: string
+  detail: string
+  confirmLabel: string
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const popup = usePopupExit(onCancel)
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      event.stopImmediatePropagation()
+      popup.finish()
+    }
+    document.addEventListener("keydown", onKey, true)
+    return () => document.removeEventListener("keydown", onKey, true)
+  }, [popup.finish])
+
+  return (
+    <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+      <div
+        className={popup.leaving ? "picker-card leaving" : "picker-card"}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <h2 id="confirm-title">{title}</h2>
+        <p className="delete-detail">{detail}</p>
+        <div className="picker-actions">
+          <span />
+          <div className="picker-actions-right">
+            <button type="button" className="menu-btn" onClick={popup.finish} autoFocus>
+              Cancel
+            </button>
+            <button type="button" className="text-danger" onClick={onConfirm}>
+              {confirmLabel}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

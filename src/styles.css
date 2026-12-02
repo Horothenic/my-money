@@ -1024,6 +1024,25 @@ button.marker-btn {
   font-size: 13px;
 }
 
+.delete-detail {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.text-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  cursor: pointer;
+}
+
 .settings {
   position: absolute;
   inset: 0;
