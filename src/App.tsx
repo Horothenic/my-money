@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from "react"
-import { emptyMoneyDocument, moneyDocumentFromState, serializeMoney, type MoneyDocument } from "./document"
+import { moneyDocumentFromState, serializeMoney, type MoneyDocument } from "./document"
 import {
   claimDriveSessionFromUrl,
   clearDriveToken,
@@ -364,16 +364,15 @@ export function App() {
     try {
       const token = await requestDriveToken("select_account")
       if (connectGen.current !== gen) return
-      // First Drive connect starts empty so demo/browser data is not pushed up.
-      // If Drive already has my-money.json, that file wins via sync.
-      const doc = emptyMoneyDocument()
+      // Keep whatever is already in this browser. If Drive has a newer/different
+      // copy, sync opens it or asks which to keep — never wipe local data on connect.
+      const doc = moneyDocumentFromState({ categories, entries, debts, loans })
       const sync = await openDriveMoney(token, doc, null, null)
       if (connectGen.current !== gen) return
       sourceRef.current = "drive"
       setSource("drive")
       saveSource("drive")
       applyDriveSync(sync, doc)
-      if (sync.kind === "in-sync") applyDocument(doc)
       setSettingsOpen(false)
     } catch (error) {
       if (!driveSignInCancelled(error)) {
