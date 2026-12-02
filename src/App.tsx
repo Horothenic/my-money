@@ -1726,11 +1726,13 @@ function PaymentSheet({
   onSave: (payment: { amount: number; date: string; note: string }) => void
 }) {
   const [amount, setAmount] = useState("")
+  const [date, setDate] = useState(today)
   const [note, setNote] = useState("")
   const amountRef = useRef<HTMLInputElement>(null)
   const parsed = useMemo(() => parseMoneyInput(amount), [amount])
   const popup = usePopupExit(onClose)
   const tooMuch = parsed != null && parsed > party.amount
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(date)
 
   useEffect(() => {
     const field = amountRef.current
@@ -1751,8 +1753,8 @@ function PaymentSheet({
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (parsed == null || parsed <= 0 || parsed > party.amount) return
-    onSave({ amount: parsed, date: today, note: note.trim() })
+    if (parsed == null || parsed <= 0 || parsed > party.amount || !dateOk) return
+    onSave({ amount: parsed, date, note: note.trim() })
   }
 
   return (
@@ -1779,6 +1781,15 @@ function PaymentSheet({
         </label>
         {tooMuch && <p className="storage-note">Can’t be more than what’s left.</p>}
         <label className="field-label">
+          Date
+          <input
+            className="popup-field"
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value || today)}
+          />
+        </label>
+        <label className="field-label">
           Note
           <textarea
             className="popup-field popup-note"
@@ -1792,7 +1803,7 @@ function PaymentSheet({
           <span />
           <div className="picker-actions-right">
             <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
-            <button type="submit" className="save-btn" disabled={parsed == null || parsed <= 0 || tooMuch}>Save</button>
+            <button type="submit" className="save-btn" disabled={parsed == null || parsed <= 0 || tooMuch || !dateOk}>Save</button>
           </div>
         </div>
       </form>
