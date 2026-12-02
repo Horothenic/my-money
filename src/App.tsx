@@ -53,6 +53,7 @@ import {
   removePartyPayment,
   nextCategoryColor,
   nextPartyColor,
+  sortPartiesByStarted,
   paneLabel,
   panes,
   parseMoneyInput,
@@ -69,7 +70,7 @@ import {
   type SidePane,
 } from "./model"
 import { moneyStat, PieDash } from "./PieDash"
-import { ColorDialog } from "./Pickers"
+import { ColorDialog, DateDialog } from "./Pickers"
 import { usePopupExit } from "./popupExit"
 import { Settings } from "./Settings"
 import { rememberTheme, storedTheme, type ThemeName } from "./theme"
@@ -639,6 +640,10 @@ export function App() {
           monthLabel={monthLabel}
           categories={categories}
           entries={entries}
+          onUpdate={(entry) =>
+            setEntries((current) => current.map((item) => (item.id === entry.id ? entry : item)))
+          }
+          onRemove={(id) => setEntries((current) => current.filter((item) => item.id !== id))}
           onClose={() => setEntriesOpen(false)}
         />
       )}
@@ -810,8 +815,8 @@ function PartyPane({
   const [pendingRemovePayment, setPendingRemovePayment] = useState<{ partyId: string; payment: PartyPayment } | null>(null)
   const [pendingArchive, setPendingArchive] = useState<{ party: Party; archive: boolean } | null>(null)
   const [pendingDeleteForever, setPendingDeleteForever] = useState<Party | null>(null)
-  const active = parties.filter((party) => !party.archived)
-  const archived = parties.filter((party) => party.archived)
+  const active = sortPartiesByStarted(parties.filter((party) => !party.archived))
+  const archived = sortPartiesByStarted(parties.filter((party) => party.archived))
   const visible = panel === "archive" ? archived : active
   const total = totalPartyAmount(parties)
   const title =
@@ -1050,15 +1055,20 @@ function EntriesRegister({
   monthLabel,
   categories,
   entries,
+  onUpdate,
+  onRemove,
   onClose,
 }: {
   monthLabel: string
   categories: Category[]
   entries: Entry[]
+  onUpdate: (entry: Entry) => void
+  onRemove: (id: string) => void
   onClose: () => void
 }) {
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [todayOnly, setTodayOnly] = useState(false)
+  const [editing, setEditing] = useState<Entry | null>(null)
   const byId = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories])
   const monthEntries = useMemo(() => entriesInMonth(entries), [entries])
   const visible = useMemo(
@@ -1067,6 +1077,7 @@ function EntriesRegister({
   )
   const groups = useMemo(() => groupEntriesByDate(visible), [visible])
   const filteredTotal = totalSpent(visible)
+  const editingLive = editing ? entries.find((entry) => entry.id === editing.id) ?? null : null
 
   return (
     <div className="settings">
@@ -1141,17 +1152,19 @@ function EntriesRegister({
                   {group.entries.map((entry) => {
                     const category = byId.get(entry.categoryId)
                     return (
-                      <li key={entry.id} className="entry-row">
-                        <span
-                          className="marker"
-                          style={{ background: category?.color ?? "#8B949E" }}
-                          aria-hidden="true"
-                        />
-                        <div className="entry-copy">
-                          <strong>{category?.name ?? "Removed category"}</strong>
-                          {entry.note ? <span className="entry-note">{entry.note}</span> : null}
-                        </div>
-                        <span className="amt">{formatMoney(entry.amount)}</span>
+                      <li key={entry.id}>
+                        <button type="button" className="entry-row" onClick={() => setEditing(entry)}>
+                          <span
+                            className="marker"
+                            style={{ background: category?.color ?? "#8B949E" }}
+                            aria-hidden="true"
+                          />
+                          <div className="entry-copy">
+                            <strong>{category?.name ?? "Removed category"}</strong>
+                            {entry.note ? <span className="entry-note">{entry.note}</span> : null}
+                          </div>
+                          <span className="amt">{formatMoney(entry.amount)}</span>
+                        </button>
                       </li>
                     )
                   })}
@@ -1161,6 +1174,22 @@ function EntriesRegister({
           </div>
         )}
       </div>
+
+      {editingLive && (
+        <EditEntrySheet
+          entry={editingLive}
+          categories={categories}
+          onClose={() => setEditing(null)}
+          onSave={(next) => {
+            onUpdate(next)
+            setEditing(null)
+          }}
+          onRemove={() => {
+            onRemove(editingLive.id)
+            setEditing(null)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -1328,9 +1357,13 @@ function PartySettings({
   onChange: (parties: Party[] | ((current: Party[]) => Party[])) => void
   onRemove: (id: string) => void
 }) {
-  const active = useMemo(() => parties.filter((party) => !party.archived), [parties])
-  const [drafts, setDrafts] = useState<Record<string, { name: string; amount: string; started: string }>>({})
+  const active = useMemo(
+    () => sortPartiesByStarted(parties.filter((party) => !party.archived)),
+    [parties],
+  )
+  const [drafts, setDrafts] = useState<Record<string, { name: string; amount: string }>>({})
   const [colorEdit, setColorEdit] = useState<{ id: string; label: string; value: string } | null>(null)
+  const [dateEdit, setDateEdit] = useState<Party | null>(null)
   const [pending, setPending] = useState<
     | { type: "remove"; party: Party }
     | { type: "name"; party: Party; value: string }
@@ -1344,12 +1377,11 @@ function PartySettings({
 
   useEffect(() => {
     setDrafts((current) => {
-      const next: Record<string, { name: string; amount: string; started: string }> = {}
+      const next: Record<string, { name: string; amount: string }> = {}
       for (const party of active) {
         next[party.id] = current[party.id] ?? {
           name: party.name,
           amount: party.amount ? (party.amount / 100).toString() : "",
-          started: party.started || today,
         }
       }
       return next
@@ -1360,11 +1392,10 @@ function PartySettings({
     return drafts[party.id] ?? {
       name: party.name,
       amount: party.amount ? (party.amount / 100).toString() : "",
-      started: party.started || today,
     }
   }
 
-  function patchDraft(id: string, patch: Partial<{ name: string; amount: string; started: string }>) {
+  function patchDraft(id: string, patch: Partial<{ name: string; amount: string }>) {
     setDrafts((current) => ({
       ...current,
       [id]: { ...current[id], ...patch },
@@ -1389,7 +1420,6 @@ function PartySettings({
       onChange((current) =>
         current.map((item) => (item.id === pending.party.id ? { ...item, started: pending.value } : item)),
       )
-      patchDraft(pending.party.id, { started: pending.value })
     } else {
       onChange((current) =>
         current.map((item) => (item.id === pending.party.id ? { ...item, color: pending.value } : item)),
@@ -1399,11 +1429,10 @@ function PartySettings({
   }
 
   function cancelPending() {
-    if (pending?.type === "name" || pending?.type === "amount" || pending?.type === "started") {
+    if (pending?.type === "name" || pending?.type === "amount") {
       patchDraft(pending.party.id, {
         name: pending.party.name,
         amount: pending.party.amount ? (pending.party.amount / 100).toString() : "",
-        started: pending.party.started || today,
       })
     }
     setPending(null)
@@ -1493,22 +1522,14 @@ function PartySettings({
                   setPending({ type: "amount", party, value: parsed })
                 }}
               />
-              <input
-                className="started-input"
-                type="date"
-                value={draft.started}
+              <button
+                type="button"
+                className="date-btn started-input"
                 aria-label={`${party.name} start date`}
-                onChange={(event) => patchDraft(party.id, { started: event.target.value || today })}
-                onBlur={() => {
-                  const next = draft.started || today
-                  if (next === party.started) return
-                  if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) {
-                    patchDraft(party.id, { started: party.started || today })
-                    return
-                  }
-                  setPending({ type: "started", party, value: next })
-                }}
-              />
+                onClick={() => setDateEdit(party)}
+              >
+                {formatMonthDay(party.started || today)}
+              </button>
               <button
                 type="button"
                 className="remove-btn"
@@ -1532,6 +1553,20 @@ function PartySettings({
             setColorEdit(null)
             if (!party || party.color === hex) return
             setPending({ type: "color", party, value: hex })
+          }}
+        />
+      )}
+
+      {dateEdit && (
+        <DateDialog
+          label="Started"
+          value={dateEdit.started || today}
+          onClose={() => setDateEdit(null)}
+          onSave={(iso) => {
+            const party = dateEdit
+            setDateEdit(null)
+            if (!iso || iso === party.started) return
+            setPending({ type: "started", party, value: iso })
           }}
         />
       )}
@@ -1670,6 +1705,146 @@ function ConfirmDialog({
   )
 }
 
+function EditEntrySheet({
+  entry,
+  categories,
+  onClose,
+  onSave,
+  onRemove,
+}: {
+  entry: Entry
+  categories: Category[]
+  onClose: () => void
+  onSave: (entry: Entry) => void
+  onRemove: () => void
+}) {
+  const [categoryId, setCategoryId] = useState(entry.categoryId)
+  const [amount, setAmount] = useState(() => (entry.amount / 100).toString())
+  const [date, setDate] = useState(entry.date)
+  const [note, setNote] = useState(entry.note)
+  const [dateOpen, setDateOpen] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const amountRef = useRef<HTMLInputElement>(null)
+  const parsed = useMemo(() => parseMoneyInput(amount), [amount])
+  const popup = usePopupExit(onClose)
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(date)
+  const categoryOk = categories.some((category) => category.id === categoryId)
+
+  useEffect(() => {
+    const field = amountRef.current
+    if (!field) return
+    field.focus()
+    field.select()
+  }, [])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      event.stopImmediatePropagation()
+      if (dateOpen || confirmRemove) return
+      popup.finish()
+    }
+    document.addEventListener("keydown", onKey, true)
+    return () => document.removeEventListener("keydown", onKey, true)
+  }, [popup.finish, dateOpen, confirmRemove])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (parsed == null || parsed <= 0 || !dateOk || !categoryOk) return
+    onSave({ ...entry, categoryId, amount: parsed, date, note: note.trim() })
+  }
+
+  return (
+    <>
+      <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+        <form
+          className={popup.leaving ? "picker-card leaving" : "picker-card"}
+          onMouseDown={(event) => event.stopPropagation()}
+          onSubmit={submit}
+        >
+          <h2>Edit entry</h2>
+          <label className="field-label">
+            Category
+            <select
+              className="popup-field"
+              value={categoryId}
+              onChange={(event) => setCategoryId(event.target.value)}
+            >
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field-label">
+            Amount
+            <input
+              ref={amountRef}
+              className="popup-field"
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              placeholder="0.00"
+            />
+          </label>
+          <label className="field-label">
+            Date
+            <button type="button" className="date-btn" onClick={() => setDateOpen(true)}>
+              {formatMonthDay(date)}
+            </button>
+          </label>
+          <label className="field-label">
+            Note
+            <textarea
+              className="popup-field popup-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="Optional"
+              rows={3}
+            />
+          </label>
+          <div className="picker-actions">
+            <button type="button" className="text-danger" onClick={() => setConfirmRemove(true)}>
+              Delete
+            </button>
+            <div className="picker-actions-right">
+              <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
+              <button
+                type="submit"
+                className="save-btn"
+                disabled={parsed == null || parsed <= 0 || !dateOk || !categoryOk}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+      {dateOpen && (
+        <DateDialog
+          label="Entry date"
+          value={date}
+          onClose={() => setDateOpen(false)}
+          onSave={(iso) => {
+            if (iso) setDate(iso)
+            setDateOpen(false)
+          }}
+        />
+      )}
+      {confirmRemove && (
+        <ConfirmDialog
+          title="Delete this entry?"
+          detail={`${formatMoney(entry.amount)} will be removed from this month.`}
+          confirmLabel="Delete"
+          onCancel={() => setConfirmRemove(false)}
+          onConfirm={onRemove}
+        />
+      )}
+    </>
+  )
+}
+
 function SpendSheet({
   category,
   onClose,
@@ -1764,6 +1939,7 @@ function PaymentSheet({
   const [amount, setAmount] = useState("")
   const [date, setDate] = useState(today)
   const [note, setNote] = useState("")
+  const [dateOpen, setDateOpen] = useState(false)
   const amountRef = useRef<HTMLInputElement>(null)
   const parsed = useMemo(() => parseMoneyInput(amount), [amount])
   const popup = usePopupExit(onClose)
@@ -1781,11 +1957,12 @@ function PaymentSheet({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
       event.stopImmediatePropagation()
+      if (dateOpen) return
       popup.finish()
     }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
-  }, [popup.finish])
+  }, [popup.finish, dateOpen])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -1794,56 +1971,66 @@ function PaymentSheet({
   }
 
   return (
-    <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
-      <form
-        className={popup.leaving ? "picker-card leaving" : "picker-card"}
-        onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={submit}
-      >
-        <h2>Add payment</h2>
-        <p className="sheet-note">
-          {party.name} · {formatMoney(party.amount)} left on this {kind === "debts" ? "debt" : "loan"}.
-        </p>
-        <label className="field-label">
-          Amount
-          <input
-            ref={amountRef}
-            className="popup-field"
-            inputMode="decimal"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            placeholder="0.00"
-          />
-        </label>
-        {tooMuch && <p className="storage-note">Can’t be more than what’s left.</p>}
-        <label className="field-label">
-          Date
-          <input
-            className="popup-field"
-            type="date"
-            value={date}
-            onChange={(event) => setDate(event.target.value || today)}
-          />
-        </label>
-        <label className="field-label">
-          Note
-          <textarea
-            className="popup-field popup-note"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder="Optional"
-            rows={3}
-          />
-        </label>
-        <div className="picker-actions">
-          <span />
-          <div className="picker-actions-right">
-            <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
-            <button type="submit" className="save-btn" disabled={parsed == null || parsed <= 0 || tooMuch || !dateOk}>Save</button>
+    <>
+      <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+        <form
+          className={popup.leaving ? "picker-card leaving" : "picker-card"}
+          onMouseDown={(event) => event.stopPropagation()}
+          onSubmit={submit}
+        >
+          <h2>Add payment</h2>
+          <p className="sheet-note">
+            {party.name} · {formatMoney(party.amount)} left on this {kind === "debts" ? "debt" : "loan"}.
+          </p>
+          <label className="field-label">
+            Amount
+            <input
+              ref={amountRef}
+              className="popup-field"
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              placeholder="0.00"
+            />
+          </label>
+          {tooMuch && <p className="storage-note">Can’t be more than what’s left.</p>}
+          <label className="field-label">
+            Date
+            <button type="button" className="date-btn" onClick={() => setDateOpen(true)}>
+              {formatMonthDay(date)}
+            </button>
+          </label>
+          <label className="field-label">
+            Note
+            <textarea
+              className="popup-field popup-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="Optional"
+              rows={3}
+            />
+          </label>
+          <div className="picker-actions">
+            <span />
+            <div className="picker-actions-right">
+              <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
+              <button type="submit" className="save-btn" disabled={parsed == null || parsed <= 0 || tooMuch || !dateOk}>Save</button>
+            </div>
           </div>
-        </div>
-      </form>
-    </div>
+        </form>
+      </div>
+      {dateOpen && (
+        <DateDialog
+          label="Payment date"
+          value={date}
+          onClose={() => setDateOpen(false)}
+          onSave={(iso) => {
+            if (iso) setDate(iso)
+            setDateOpen(false)
+          }}
+        />
+      )}
+    </>
   )
 }
 
@@ -1863,6 +2050,7 @@ function PartySheet({
   const [started, setStarted] = useState(today)
   const [color, setColor] = useState(suggestedColor)
   const [colorOpen, setColorOpen] = useState(false)
+  const [dateOpen, setDateOpen] = useState(false)
   const parsed = useMemo(() => parseMoneyInput(amount), [amount])
   const popup = usePopupExit(onClose)
   const title = kind === "debts" ? "Add debt" : "Add loan"
@@ -1873,12 +2061,12 @@ function PartySheet({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
       event.stopImmediatePropagation()
-      if (colorOpen) return
+      if (colorOpen || dateOpen) return
       popup.finish()
     }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
-  }, [popup.finish, colorOpen])
+  }, [popup.finish, colorOpen, dateOpen])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -1927,12 +2115,9 @@ function PartySheet({
           </label>
           <label className="field-label">
             Started
-            <input
-              className="popup-field"
-              type="date"
-              value={started}
-              onChange={(event) => setStarted(event.target.value || today)}
-            />
+            <button type="button" className="date-btn" onClick={() => setDateOpen(true)}>
+              {formatMonthDay(started)}
+            </button>
           </label>
           <div className="color-row">
             <span>Color</span>
@@ -1967,6 +2152,17 @@ function PartySheet({
           onSave={(hex) => {
             setColor(hex)
             setColorOpen(false)
+          }}
+        />
+      )}
+      {dateOpen && (
+        <DateDialog
+          label="Started"
+          value={started}
+          onClose={() => setDateOpen(false)}
+          onSave={(iso) => {
+            if (iso) setStarted(iso)
+            setDateOpen(false)
           }}
         />
       )}

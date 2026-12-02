@@ -123,6 +123,11 @@ export function isoDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
+export function parseIso(iso: string): Date {
+  const [year, month, day] = iso.split("-").map(Number)
+  return new Date(year, month - 1, day)
+}
+
 export function formatToolbarDate(date: Date): string {
   return date.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })
 }
@@ -166,6 +171,16 @@ export function totalLimit(categories: Category[]): number {
 
 export function totalPartyAmount(parties: Party[]): number {
   return parties.filter((party) => !party.archived).reduce((sum, party) => sum + party.amount, 0)
+}
+
+/** Oldest start date first; missing dates last; name as tiebreaker. */
+export function sortPartiesByStarted(parties: Party[]): Party[] {
+  return [...parties].sort((a, b) => {
+    const aStarted = a.started || "9999-99-99"
+    const bStarted = b.started || "9999-99-99"
+    if (aStarted !== bStarted) return aStarted < bStarted ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
 }
 
 export function normalizePartyPayment(item: Partial<PartyPayment> & Pick<PartyPayment, "id">): PartyPayment | null {
