@@ -1,0 +1,17 @@
+---
+description: Google Drive first connect must ask Start fresh vs Use this browser
+alwaysApply: true
+---
+
+# Google Drive connect choice
+
+When wiring or changing **Google Drive** sign-in / first connect in My Money, My List, or My Fitness:
+
+1. After a successful Google auth, if the **browser already has data**, do **not** auto-upload or auto-wipe.
+2. Show a clear choice dialog:
+   - **Start fresh** — connect with an empty document (clean Drive file / clean slate).
+   - **Use this browser** — connect using the current local document (upload or conflict as usual).
+   - **Cancel** — stay on browser storage; do not switch source to Drive.
+3. If the browser has **no data**, connect with an empty document without asking.
+4. If Drive already has a different file, keep the existing conflict flow (**Keep browser** / **Use Drive**).
+5. Never silently replace real local data with an empty document on connect.
