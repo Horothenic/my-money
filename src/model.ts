@@ -95,6 +95,8 @@ export type Party = {
   /** Remaining balance in minor units (cents). */
   amount: number
   color: string
+  /** ISO date the debt or loan began. */
+  started: string
   payments: PartyPayment[]
   archived: boolean
   /** Whether the payment list is expanded in the UI. Persisted in JSON. */
@@ -188,11 +190,16 @@ export function withPartyColor(party: Partial<Party> & Pick<Party, "id" | "name"
     const payment = normalizePartyPayment(item)
     return payment ? [payment] : []
   })
+  const started =
+    typeof party.started === "string" && /^\d{4}-\d{2}-\d{2}$/.test(party.started)
+      ? party.started
+      : payments.reduce((oldest, payment) => (payment.date < oldest ? payment.date : oldest), payments[0]?.date ?? "")
   return {
     id: party.id,
     name: party.name,
     amount: typeof party.amount === "number" && Number.isFinite(party.amount) ? Math.max(0, party.amount) : 0,
     color,
+    started,
     payments,
     archived: party.archived === true,
     expanded: party.expanded === true,

@@ -101,8 +101,26 @@ const sampleEntries: Entry[] = [
 ]
 
 const sampleDebts: Party[] = [
-  { id: "debt-card", name: "Credit card", amount: 1200_00, color: "#F47067", payments: [], archived: false, expanded: false },
-  { id: "debt-friend", name: "Alex", amount: 250_00, color: "#F69D50", payments: [], archived: false, expanded: false },
+  {
+    id: "debt-card",
+    name: "Credit card",
+    amount: 1200_00,
+    color: "#F47067",
+    started: "2026-09-01",
+    payments: [],
+    archived: false,
+    expanded: false,
+  },
+  {
+    id: "debt-friend",
+    name: "Alex",
+    amount: 250_00,
+    color: "#F69D50",
+    started: "2026-11-10",
+    payments: [],
+    archived: false,
+    expanded: false,
+  },
 ]
 
 const sampleLoans: Party[] = [
@@ -111,6 +129,7 @@ const sampleLoans: Party[] = [
     name: "Sam",
     amount: 180_00,
     color: "#57AB5A",
+    started: "2026-11-12",
     payments: [
       { id: "pay-sam-1", amount: 40_00, date: "2026-12-01", note: "Cash repayment" },
       { id: "pay-sam-2", amount: 30_00, date: "2026-11-20", note: "Transfer" },
@@ -123,6 +142,7 @@ const sampleLoans: Party[] = [
     name: "Jordan",
     amount: 75_00,
     color: "#6CB6FF",
+    started: "2026-11-28",
     payments: [],
     archived: false,
     expanded: false,

@@ -915,9 +915,14 @@ function PartyPane({
                             <span className="party-chev" aria-hidden="true">{party.expanded ? "▾" : "▸"}</span>
                           </span>
                           <span className="party-sub">
-                            {paymentCount === 0
-                              ? "No payments yet"
-                              : `${paymentCount} ${paymentCount === 1 ? "payment" : "payments"}`}
+                            {[
+                              party.started ? `Started ${formatMonthDay(party.started)}` : null,
+                              paymentCount === 0
+                                ? "No payments yet"
+                                : `${paymentCount} ${paymentCount === 1 ? "payment" : "payments"}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                         </span>
                       </button>
@@ -1324,12 +1329,13 @@ function PartySettings({
   onRemove: (id: string) => void
 }) {
   const active = useMemo(() => parties.filter((party) => !party.archived), [parties])
-  const [drafts, setDrafts] = useState<Record<string, { name: string; amount: string }>>({})
+  const [drafts, setDrafts] = useState<Record<string, { name: string; amount: string; started: string }>>({})
   const [colorEdit, setColorEdit] = useState<{ id: string; label: string; value: string } | null>(null)
   const [pending, setPending] = useState<
     | { type: "remove"; party: Party }
     | { type: "name"; party: Party; value: string }
     | { type: "amount"; party: Party; value: number }
+    | { type: "started"; party: Party; value: string }
     | { type: "color"; party: Party; value: string }
     | null
   >(null)
@@ -1338,11 +1344,12 @@ function PartySettings({
 
   useEffect(() => {
     setDrafts((current) => {
-      const next: Record<string, { name: string; amount: string }> = {}
+      const next: Record<string, { name: string; amount: string; started: string }> = {}
       for (const party of active) {
         next[party.id] = current[party.id] ?? {
           name: party.name,
           amount: party.amount ? (party.amount / 100).toString() : "",
+          started: party.started || today,
         }
       }
       return next
@@ -1353,10 +1360,11 @@ function PartySettings({
     return drafts[party.id] ?? {
       name: party.name,
       amount: party.amount ? (party.amount / 100).toString() : "",
+      started: party.started || today,
     }
   }
 
-  function patchDraft(id: string, patch: Partial<{ name: string; amount: string }>) {
+  function patchDraft(id: string, patch: Partial<{ name: string; amount: string; started: string }>) {
     setDrafts((current) => ({
       ...current,
       [id]: { ...current[id], ...patch },
@@ -1377,6 +1385,11 @@ function PartySettings({
         current.map((item) => (item.id === pending.party.id ? { ...item, amount: pending.value } : item)),
       )
       patchDraft(pending.party.id, { amount: pending.value ? (pending.value / 100).toString() : "" })
+    } else if (pending.type === "started") {
+      onChange((current) =>
+        current.map((item) => (item.id === pending.party.id ? { ...item, started: pending.value } : item)),
+      )
+      patchDraft(pending.party.id, { started: pending.value })
     } else {
       onChange((current) =>
         current.map((item) => (item.id === pending.party.id ? { ...item, color: pending.value } : item)),
@@ -1386,10 +1399,11 @@ function PartySettings({
   }
 
   function cancelPending() {
-    if (pending?.type === "name" || pending?.type === "amount") {
+    if (pending?.type === "name" || pending?.type === "amount" || pending?.type === "started") {
       patchDraft(pending.party.id, {
         name: pending.party.name,
         amount: pending.party.amount ? (pending.party.amount / 100).toString() : "",
+        started: pending.party.started || today,
       })
     }
     setPending(null)
@@ -1414,13 +1428,19 @@ function PartySettings({
               detail: `Set ${pending.party.name} to ${formatMoney(pending.value)}. This does not add a payment.`,
               confirmLabel: "Change",
             }
-          : pending?.type === "color"
+          : pending?.type === "started"
             ? {
-                title: "Change color?",
-                detail: `Update the color for ${pending.party.name}.`,
+                title: "Change start date?",
+                detail: `Set ${pending.party.name} as started ${formatMonthDay(pending.value)}.`,
                 confirmLabel: "Change",
               }
-            : null
+            : pending?.type === "color"
+              ? {
+                  title: "Change color?",
+                  detail: `Update the color for ${pending.party.name}.`,
+                  confirmLabel: "Change",
+                }
+              : null
 
   return (
     <div className="party-settings">
@@ -1434,7 +1454,7 @@ function PartySettings({
         {active.map((party) => {
           const draft = draftFor(party)
           return (
-            <div className="settings-row category-settings-row" key={party.id}>
+            <div className="settings-row category-settings-row party-settings-row" key={party.id}>
               <button
                 type="button"
                 className="swatch-btn"
@@ -1471,6 +1491,22 @@ function PartySettings({
                   }
                   if (parsed === party.amount) return
                   setPending({ type: "amount", party, value: parsed })
+                }}
+              />
+              <input
+                className="started-input"
+                type="date"
+                value={draft.started}
+                aria-label={`${party.name} start date`}
+                onChange={(event) => patchDraft(party.id, { started: event.target.value || today })}
+                onBlur={() => {
+                  const next = draft.started || today
+                  if (next === party.started) return
+                  if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) {
+                    patchDraft(party.id, { started: party.started || today })
+                    return
+                  }
+                  setPending({ type: "started", party, value: next })
                 }}
               />
               <button
@@ -1726,11 +1762,13 @@ function PaymentSheet({
   onSave: (payment: { amount: number; date: string; note: string }) => void
 }) {
   const [amount, setAmount] = useState("")
+  const [date, setDate] = useState(today)
   const [note, setNote] = useState("")
   const amountRef = useRef<HTMLInputElement>(null)
   const parsed = useMemo(() => parseMoneyInput(amount), [amount])
   const popup = usePopupExit(onClose)
   const tooMuch = parsed != null && parsed > party.amount
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(date)
 
   useEffect(() => {
     const field = amountRef.current
@@ -1751,8 +1789,8 @@ function PaymentSheet({
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (parsed == null || parsed <= 0 || parsed > party.amount) return
-    onSave({ amount: parsed, date: today, note: note.trim() })
+    if (parsed == null || parsed <= 0 || parsed > party.amount || !dateOk) return
+    onSave({ amount: parsed, date, note: note.trim() })
   }
 
   return (
@@ -1779,6 +1817,15 @@ function PaymentSheet({
         </label>
         {tooMuch && <p className="storage-note">Can’t be more than what’s left.</p>}
         <label className="field-label">
+          Date
+          <input
+            className="popup-field"
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value || today)}
+          />
+        </label>
+        <label className="field-label">
           Note
           <textarea
             className="popup-field popup-note"
@@ -1792,7 +1839,7 @@ function PaymentSheet({
           <span />
           <div className="picker-actions-right">
             <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
-            <button type="submit" className="save-btn" disabled={parsed == null || parsed <= 0 || tooMuch}>Save</button>
+            <button type="submit" className="save-btn" disabled={parsed == null || parsed <= 0 || tooMuch || !dateOk}>Save</button>
           </div>
         </div>
       </form>
@@ -1813,12 +1860,14 @@ function PartySheet({
 }) {
   const [name, setName] = useState("")
   const [amount, setAmount] = useState("")
+  const [started, setStarted] = useState(today)
   const [color, setColor] = useState(suggestedColor)
   const [colorOpen, setColorOpen] = useState(false)
   const parsed = useMemo(() => parseMoneyInput(amount), [amount])
   const popup = usePopupExit(onClose)
   const title = kind === "debts" ? "Add debt" : "Add loan"
   const nameLabel = kind === "debts" ? "Who you owe" : "Who owes you"
+  const startedOk = /^\d{4}-\d{2}-\d{2}$/.test(started)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1834,12 +1883,13 @@ function PartySheet({
   function submit(event: FormEvent) {
     event.preventDefault()
     const trimmed = name.trim()
-    if (!trimmed || parsed == null || parsed <= 0) return
+    if (!trimmed || parsed == null || parsed <= 0 || !startedOk) return
     onSave({
       id: newId(),
       name: trimmed,
       amount: parsed,
       color,
+      started,
       payments: [],
       archived: false,
       expanded: false,
@@ -1875,6 +1925,15 @@ function PartySheet({
               placeholder="0.00"
             />
           </label>
+          <label className="field-label">
+            Started
+            <input
+              className="popup-field"
+              type="date"
+              value={started}
+              onChange={(event) => setStarted(event.target.value || today)}
+            />
+          </label>
           <div className="color-row">
             <span>Color</span>
             <button
@@ -1889,7 +1948,11 @@ function PartySheet({
             <span />
             <div className="picker-actions-right">
               <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
-              <button type="submit" className="save-btn" disabled={!name.trim() || parsed == null || parsed <= 0}>
+              <button
+                type="submit"
+                className="save-btn"
+                disabled={!name.trim() || parsed == null || parsed <= 0 || !startedOk}
+              >
                 Save
               </button>
             </div>
