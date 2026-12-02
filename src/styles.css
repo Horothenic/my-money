@@ -1557,6 +1557,19 @@ button.marker-btn {
 .drive-banner.signin { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 .drive-banner-actions { display: flex; gap: 8px; flex: none; }
 
+.drive-connect-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.drive-connect-actions .menu-btn,
+.drive-connect-actions .save-btn {
+  height: 36px;
+}
+
 .tag-pick {
   height: 32px;
   padding: 0 12px;
