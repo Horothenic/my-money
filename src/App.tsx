@@ -181,6 +181,15 @@ export function App() {
     saveCategories(categories)
   }, [categories])
 
+  // Drop spending that no longer belongs to a category (manual deletes / clean slate).
+  useEffect(() => {
+    const ids = new Set(categories.map((category) => category.id))
+    setEntries((current) => {
+      const next = current.filter((entry) => ids.has(entry.categoryId))
+      return next.length === current.length ? current : next
+    })
+  }, [categories])
+
   useEffect(() => {
     saveEntries(entries)
   }, [entries])
