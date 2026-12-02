@@ -62,3 +62,17 @@ export function CloseIcon() {
     </svg>
   )
 }
+
+export function ArchiveIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+      <path
+        d="M4 7.5h16v2H4v-2Zm1.5 2.5v8.5h13V10M9 13.5h6"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}

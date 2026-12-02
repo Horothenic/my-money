@@ -554,15 +554,250 @@ button.marker-btn {
 .edit-line .cat-input { flex: 1.2; min-width: 0; }
 .edit-line .limit-input { flex: 0.7; min-width: 72px; }
 
+.party-item {
+  list-style: none;
+}
+
 .party-card {
   width: 100%;
   display: flex;
-  align-items: stretch;
-  gap: 12px;
-  padding: 14px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--raised);
+}
+
+.party-item.open .party-card {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.party-card.settled {
+  opacity: 0.78;
+}
+
+.party-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.party-chev {
+  display: inline;
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.55;
+  vertical-align: 1px;
+}
+
+.party-main:hover .party-chev {
+  opacity: 0.9;
+}
+
+.party-card .cat {
+  display: block;
+  font-weight: 650;
+}
+
+.party-amt {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  flex: none;
+}
+
+.party-amt:last-child {
+  margin-right: 4px;
+  padding-right: 8px;
+}
+
+.party-sub {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.party-pay-btn {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  flex: none;
+  cursor: pointer;
+}
+
+.party-pay-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.party-payments {
+  margin: -2px 0 0;
+  padding: 4px 0 8px;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+  background: var(--row);
+  overflow: hidden;
+}
+
+.party-pay-empty {
+  margin: 8px 12px 8px 30px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.party-pay-swipe {
+  position: relative;
+  overflow: hidden;
+}
+
+.party-pay-swipe.locked .party-pay-row {
+  touch-action: pan-y;
+}
+
+.party-pay-delete {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 72px;
+  border: 0;
+  background: var(--danger);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.party-pay-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 10px 12px 10px 30px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  background: var(--row);
+  color: inherit;
+  font: inherit;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  transition: transform 0.16s ease;
+}
+
+.party-pay-row.dragging {
+  transition: none;
+}
+
+.party-pay-swipe:last-child .party-pay-row {
+  border-bottom: 0;
+}
+
+.party-pay-note {
+  display: block;
+  font-size: 13px;
+}
+
+.party-pay-when {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.party-pay-amt {
+  color: var(--ok);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.party-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.party-settings .settings-label {
+  margin: 0;
+}
+
+.party-settings .settings-card {
+  margin: 0;
+}
+
+.party-archive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin: 4px 12px 8px 30px;
+}
+
+.party-archive-link {
+  display: inline-flex;
+  margin: 4px 12px 8px 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.party-archive-actions .party-archive-link {
+  margin: 0;
+}
+
+.party-archive-link:hover {
+  color: var(--text);
+}
+
+.party-archive-link.danger {
+  color: var(--danger);
+}
+
+.party-archive-link.danger:hover {
+  color: var(--danger);
+  filter: brightness(1.1);
+}
+
+.icon-btn.on {
+  background: var(--raised);
+  border-color: var(--muted);
 }
 
 .fab {
