@@ -3,17 +3,19 @@ import { emptyMoneyDocument, moneyDocumentFromState, moneyHasData, serializeMone
 import {
   claimDriveSessionFromUrl,
   clearDriveToken,
+  commitDriveMoney,
   currentDriveToken,
   driveConfigured,
   driveErrorMessage,
   driveNeedsSignIn,
   driveSignInCancelled,
   driveTokenForSave,
+  driveTokenFresh,
   ensureDriveToken,
+  hasDriveSession,
   loadGoogleIdentity,
   openDriveMoney,
   requestDriveToken,
-  uploadDriveFile,
   type DriveSync,
 } from "./drive"
 import { ArchiveIcon, CloseIcon, GearIcon, ListIcon, PlusIcon, SettingsIcon } from "./Icons"
@@ -78,6 +80,7 @@ import { rememberTheme, storedTheme, type ThemeName } from "./theme"
 const PANE_KEY = "my-money-pane"
 const SIDE_KEY = "my-money-side"
 const WIDTH_KEY = "my-money-budget-width"
+const REFRESH_EVERY_MS = 15_000
 const today = isoDate(new Date())
 const toolbarDate = formatToolbarDate(new Date())
 const monthLabel = formatMonthYear(new Date())
@@ -156,6 +159,18 @@ export function App() {
   const saveGen = useRef(0)
   const connectGen = useRef(0)
   const skipNextUpload = useRef(false)
+  const updatedAtRef = useRef("")
+  const pullFromDriveRef = useRef<(options?: { manual?: boolean; retrySignIn?: boolean }) => Promise<void>>(async () => undefined)
+
+  function currentDocument(): MoneyDocument {
+    return moneyDocumentFromState({
+      categories: loadCategories(),
+      entries: loadEntries(),
+      debts: loadDebts(),
+      loans: loadLoans(),
+      updatedAt: updatedAtRef.current,
+    })
+  }
 
   useEffect(() => {
     sourceRef.current = source
@@ -210,6 +225,7 @@ export function App() {
 
   function applyDocument(doc: MoneyDocument) {
     skipNextUpload.current = true
+    updatedAtRef.current = doc.updatedAt ?? ""
     setCategories(doc.categories)
     setEntries(doc.entries)
     setDebts(doc.debts)
@@ -233,6 +249,7 @@ export function App() {
       conflictRef.current = false
       pendingDriveDoc.current = null
       setDriveBanner(null)
+      updatedAtRef.current = browserDoc.updatedAt ?? updatedAtRef.current
       saveDriveSynced(browserDoc, sync.link, sync.base)
       return
     }
@@ -250,29 +267,29 @@ export function App() {
     try {
       const token = await ensureDriveToken(retrySignIn)
       if (!token || sourceRef.current !== "drive") {
-        if (!token && retrySignIn) {
+        if (!token && retrySignIn && !hasDriveSession()) {
           setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
         }
         return
       }
-      const doc = moneyDocumentFromState({
-        categories: loadCategories(),
-        entries: loadEntries(),
-        debts: loadDebts(),
-        loans: loadLoans(),
-      })
+      const doc = currentDocument()
       const sync = await openDriveMoney(token, doc, driveFileRef.current, driveBaseRef.current)
       if (sourceRef.current !== "drive" || conflictRef.current) return
       applyDriveSync(sync, doc)
     } catch (error) {
       if (driveNeedsSignIn(error)) {
-        clearDriveToken()
-        if (retrySignIn || manual) setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
-      } else if ((manual || retrySignIn) && currentDriveToken()) {
+        if (!hasDriveSession()) {
+          clearDriveToken()
+          if (retrySignIn || manual) setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
+        } else if (manual) {
+          setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
+        }
+      } else if ((manual || retrySignIn) && (currentDriveToken() || hasDriveSession())) {
         setDriveBanner({ kind: "error", message: driveErrorMessage(error, "Could not update from Google Drive.") })
       }
     }
   }
+  pullFromDriveRef.current = pullFromDrive
 
   useEffect(() => {
     claimDriveSessionFromUrl()
@@ -283,41 +300,54 @@ export function App() {
       const token = await ensureDriveToken(true)
       if (connectGen.current !== gen || sourceRef.current !== "drive") return
       if (!token) {
-        setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
+        if (!hasDriveSession()) {
+          setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
+        }
         return
       }
       try {
-        const doc = moneyDocumentFromState({
-          categories: loadCategories(),
-          entries: loadEntries(),
-          debts: loadDebts(),
-          loans: loadLoans(),
-        })
+        const doc = currentDocument()
         const sync = await openDriveMoney(token, doc, driveFileRef.current, driveBaseRef.current)
         if (connectGen.current !== gen || sourceRef.current !== "drive") return
         applyDriveSync(sync, doc)
       } catch (error) {
         if (driveNeedsSignIn(error)) {
-          clearDriveToken()
-          setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
+          if (!hasDriveSession()) {
+            clearDriveToken()
+            setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
+          }
         }
       }
     })()
   }, [])
 
   useEffect(() => {
-    const onVisible = () => {
+    if (source !== "drive") return
+    let focusTimer = 0
+    const softRefresh = () => {
       if (document.visibilityState !== "visible") return
-      if (sourceRef.current !== "drive") return
-      void pullFromDrive({ retrySignIn: true })
+      void pullFromDriveRef.current({ retrySignIn: !driveTokenFresh() })
     }
-    document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener("focus", onVisible)
+    const wakeRefresh = () => {
+      if (document.visibilityState !== "visible") return
+      void pullFromDriveRef.current({ retrySignIn: true })
+    }
+    const onFocus = () => {
+      window.clearTimeout(focusTimer)
+      focusTimer = window.setTimeout(wakeRefresh, 50)
+    }
+    const timer = window.setInterval(softRefresh, REFRESH_EVERY_MS)
+    document.addEventListener("visibilitychange", wakeRefresh)
+    window.addEventListener("pageshow", wakeRefresh)
+    window.addEventListener("focus", onFocus)
     return () => {
-      document.removeEventListener("visibilitychange", onVisible)
-      window.removeEventListener("focus", onVisible)
+      window.clearInterval(timer)
+      window.clearTimeout(focusTimer)
+      document.removeEventListener("visibilitychange", wakeRefresh)
+      window.removeEventListener("pageshow", wakeRefresh)
+      window.removeEventListener("focus", onFocus)
     }
-  }, [])
+  }, [source])
 
   useEffect(() => {
     if (source !== "drive") return
@@ -332,18 +362,26 @@ export function App() {
         const link = driveFileRef.current
         if (!link || sourceRef.current !== "drive") return
         const token = await driveTokenForSave()
-        if (!token || saveGen.current !== gen || sourceRef.current !== "drive") return
-        const doc = moneyDocumentFromState({ categories, entries, debts, loans })
-        const text = serializeMoney(doc)
+        if (!token || saveGen.current !== gen || sourceRef.current !== "drive") {
+          if (!token && !hasDriveSession()) {
+            setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to save changes." })
+          }
+          return
+        }
+        const doc = moneyDocumentFromState({ categories, entries, debts, loans, updatedAt: updatedAtRef.current })
         try {
-          await uploadDriveFile(token, link.id, doc)
+          const committed = await commitDriveMoney(token, link, doc, driveBaseRef.current)
           if (saveGen.current !== gen || sourceRef.current !== "drive") return
-          driveBaseRef.current = text
-          saveDriveSynced(doc, link, text)
+          driveBaseRef.current = committed.base
+          updatedAtRef.current = committed.document.updatedAt
+          const localComparable = serializeMoney({ ...doc, updatedAt: "" })
+          const mergedComparable = serializeMoney({ ...committed.document, updatedAt: "" })
+          if (localComparable !== mergedComparable) applyDocument(committed.document)
+          saveDriveSynced(committed.document, link, committed.base)
           setDriveBanner(null)
         } catch (error) {
           if (driveNeedsSignIn(error)) {
-            clearDriveToken()
+            if (!hasDriveSession()) clearDriveToken()
             setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to save changes." })
           } else {
             setDriveBanner({ kind: "error", message: driveErrorMessage(error, "Could not save to Google Drive.") })
@@ -366,7 +404,7 @@ export function App() {
     try {
       const token = await requestDriveToken("select_account")
       if (connectGen.current !== gen) return
-      const localDoc = moneyDocumentFromState({ categories, entries, debts, loans })
+      const localDoc = moneyDocumentFromState({ categories, entries, debts, loans, updatedAt: updatedAtRef.current })
       if (moneyHasData(localDoc)) {
         // Ask before uploading or wiping whatever is already in this browser.
         setConnectingDrive(false)
@@ -428,17 +466,19 @@ export function App() {
 
   async function keepLocalConflict() {
     const link = driveFileRef.current
-    const doc = moneyDocumentFromState({ categories, entries, debts, loans })
     if (!link) return
     try {
       const token = await driveTokenForSave()
       if (!token) throw new Error("auth")
-      await uploadDriveFile(token, link.id, doc)
-      const base = serializeMoney(doc)
-      driveBaseRef.current = base
+      const doc = moneyDocumentFromState({ categories, entries, debts, loans, updatedAt: updatedAtRef.current })
+      const committed = await commitDriveMoney(token, link, doc, driveBaseRef.current)
+      saveGen.current += 1
+      driveBaseRef.current = committed.base
+      updatedAtRef.current = committed.document.updatedAt
       conflictRef.current = false
       pendingDriveDoc.current = null
-      saveDriveSynced(doc, link, base)
+      applyDocument(committed.document)
+      saveDriveSynced(committed.document, link, committed.base)
       setDriveBanner(null)
     } catch (error) {
       setDriveBanner({ kind: "error", message: driveErrorMessage(error, "Could not keep the browser copy.") })
@@ -450,6 +490,7 @@ export function App() {
     const link = driveFileRef.current
     if (!pending || !link) return
     const base = serializeMoney(pending)
+    saveGen.current += 1
     driveBaseRef.current = base
     conflictRef.current = false
     pendingDriveDoc.current = null
@@ -729,7 +770,7 @@ export function App() {
           onUseLocal={() =>
             void finishDriveConnect(
               driveConnectChoice.token,
-              moneyDocumentFromState({ categories, entries, debts, loans }),
+              moneyDocumentFromState({ categories, entries, debts, loans, updatedAt: updatedAtRef.current }),
               driveConnectChoice.gen,
             )
           }

@@ -6,10 +6,11 @@ export type MoneyDocument = {
   entries: Entry[]
   debts: Party[]
   loans: Party[]
+  updatedAt: string
 }
 
 export function emptyMoneyDocument(): MoneyDocument {
-  return { version: 1, categories: [], entries: [], debts: [], loans: [] }
+  return { version: 1, categories: [], entries: [], debts: [], loans: [], updatedAt: "" }
 }
 
 export function moneyDocumentFromState(input: {
@@ -17,6 +18,7 @@ export function moneyDocumentFromState(input: {
   entries: Entry[]
   debts: Party[]
   loans: Party[]
+  updatedAt?: string
 }): MoneyDocument {
   return {
     version: 1,
@@ -24,20 +26,43 @@ export function moneyDocumentFromState(input: {
     entries: input.entries,
     debts: input.debts,
     loans: input.loans,
+    updatedAt: input.updatedAt ?? "",
+  }
+}
+
+export function withUpdatedAt(doc: MoneyDocument, when = new Date()): MoneyDocument {
+  return { ...doc, updatedAt: when.toISOString() }
+}
+
+/** Three-way merge so concurrent edits on different devices keep both sides' changes. */
+export function mergeMoneyDocuments(base: MoneyDocument, local: MoneyDocument, remote: MoneyDocument): MoneyDocument {
+  return {
+    version: 1,
+    categories: mergeById(base.categories, local.categories, remote.categories),
+    entries: mergeById(base.entries, local.entries, remote.entries),
+    debts: mergeById(base.debts, local.debts, remote.debts),
+    loans: mergeById(base.loans, local.loans, remote.loans),
+    updatedAt: newerStamp(local.updatedAt, remote.updatedAt),
   }
 }
 
 export function serializeMoney(doc: MoneyDocument): string {
-  return `${JSON.stringify({
-    version: 1,
-    categories: doc.categories,
-    entries: doc.entries,
-    debts: doc.debts,
-    loans: doc.loans,
-  }, null, 2)}\n`
+  return `${JSON.stringify(
+    {
+      version: 1,
+      categories: doc.categories,
+      entries: doc.entries,
+      debts: doc.debts,
+      loans: doc.loans,
+      updatedAt: doc.updatedAt ?? "",
+    },
+    null,
+    2,
+  )}\n`
 }
 
 export function parseMoneyDocument(raw: string): MoneyDocument | null {
+  if (raw.trim() === "") return emptyMoneyDocument()
   try {
     const data = JSON.parse(raw) as Partial<MoneyDocument>
     if (!data || typeof data !== "object") return null
@@ -47,20 +72,22 @@ export function parseMoneyDocument(raw: string): MoneyDocument | null {
           .map((item, index) => withCategoryColor(item, index))
       : []
     const entries = Array.isArray(data.entries)
-      ? data.entries.filter(
-          (item): item is Entry =>
-            !!item &&
-            typeof item.id === "string" &&
-            typeof item.categoryId === "string" &&
-            typeof item.amount === "number" &&
-            typeof item.date === "string",
-        ).map((item) => ({
-          id: item.id,
-          categoryId: item.categoryId,
-          amount: item.amount,
-          date: item.date,
-          note: typeof item.note === "string" ? item.note : "",
-        }))
+      ? data.entries
+          .filter(
+            (item): item is Entry =>
+              !!item &&
+              typeof item.id === "string" &&
+              typeof item.categoryId === "string" &&
+              typeof item.amount === "number" &&
+              typeof item.date === "string",
+          )
+          .map((item) => ({
+            id: item.id,
+            categoryId: item.categoryId,
+            amount: item.amount,
+            date: item.date,
+            note: typeof item.note === "string" ? item.note : "",
+          }))
       : []
     const debts = Array.isArray(data.debts)
       ? data.debts
@@ -72,7 +99,8 @@ export function parseMoneyDocument(raw: string): MoneyDocument | null {
           .filter((item): item is Party => !!item && typeof item.id === "string" && typeof item.name === "string")
           .map((item, index) => withPartyColor(item, index))
       : []
-    return { version: 1, categories, entries, debts, loans }
+    const updatedAt = typeof data.updatedAt === "string" ? data.updatedAt : ""
+    return { version: 1, categories, entries, debts, loans, updatedAt }
   } catch {
     return null
   }
@@ -80,4 +108,47 @@ export function parseMoneyDocument(raw: string): MoneyDocument | null {
 
 export function moneyHasData(doc: MoneyDocument): boolean {
   return doc.categories.length > 0 || doc.entries.length > 0 || doc.debts.length > 0 || doc.loans.length > 0
+}
+
+function mergeById<T extends { id: string }>(base: T[], local: T[], remote: T[]): T[] {
+  const baseMap = indexById(base)
+  const localMap = indexById(local)
+  const remoteMap = indexById(remote)
+  const ids = new Set([...baseMap.keys(), ...localMap.keys(), ...remoteMap.keys()])
+  const merged: T[] = []
+  for (const id of ids) {
+    const baseItem = baseMap.get(id)
+    const localItem = localMap.get(id)
+    const remoteItem = remoteMap.get(id)
+    if (localItem && remoteItem) {
+      if (stableEqual(localItem, remoteItem) || !baseItem || stableEqual(baseItem, remoteItem)) merged.push(localItem)
+      else if (stableEqual(baseItem, localItem)) merged.push(remoteItem)
+      else merged.push(localItem)
+      continue
+    }
+    if (localItem && !remoteItem) {
+      if (!baseItem || !stableEqual(baseItem, localItem)) merged.push(localItem)
+      continue
+    }
+    if (!localItem && remoteItem) {
+      if (!baseItem || !stableEqual(baseItem, remoteItem)) merged.push(remoteItem)
+    }
+  }
+  return merged
+}
+
+function indexById<T extends { id: string }>(items: T[]): Map<string, T> {
+  const map = new Map<string, T>()
+  for (const item of items) map.set(item.id, item)
+  return map
+}
+
+function stableEqual(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
+function newerStamp(left: string, right: string): string {
+  if (!left) return right
+  if (!right) return left
+  return left >= right ? left : right
 }
