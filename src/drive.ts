@@ -1,4 +1,12 @@
-import { moneyHasData, parseMoneyDocument, serializeMoney, type MoneyDocument } from "./document"
+import {
+  emptyMoneyDocument,
+  mergeMoneyDocuments,
+  moneyHasData,
+  parseMoneyDocument,
+  serializeMoney,
+  withUpdatedAt,
+  type MoneyDocument,
+} from "./document"
 
 const SCOPE = "https://www.googleapis.com/auth/drive.file"
 const FILE_NAME = "my-money.json"
@@ -88,10 +96,41 @@ export function decideSync(
   driveText: string,
   base: string | null,
 ): "same" | "upload" | "download" | "conflict" {
-  if (driveText === currentText) return "same"
-  if (base === null || currentText === base) return "download"
-  if (driveText === base) return "upload"
+  const current = comparable(currentText) ?? currentText
+  const drive = comparable(driveText) ?? driveText
+  const synced = base === null ? null : (comparable(base) ?? base)
+  if (drive === current) return "same"
+  if (synced === null || current === synced) return "download"
+  if (drive === synced) return "upload"
   return "conflict"
+}
+
+function comparable(text: string): string | null {
+  const doc = parseMoneyDocument(text)
+  if (!doc) return null
+  return serializeMoney({ ...doc, updatedAt: "" })
+}
+
+/** Download Drive first, three-way merge if it changed, then upload with a fresh updatedAt. */
+export async function commitDriveMoney(
+  token: string,
+  link: DriveLink,
+  local: MoneyDocument,
+  base: string | null,
+): Promise<{ document: MoneyDocument; base: string }> {
+  const driveText = await downloadDriveText(token, link.id)
+  const remote = parseMoneyDocument(driveText)
+  if (!remote) throw new Error("invalid")
+  let next = local
+  if (base !== null && driveText !== base) {
+    const baseDoc = parseMoneyDocument(base) ?? emptyMoneyDocument()
+    next = mergeMoneyDocuments(baseDoc, local, remote)
+  } else if (base === null && serializeMoney({ ...remote, updatedAt: "" }) !== serializeMoney({ ...local, updatedAt: "" })) {
+    next = mergeMoneyDocuments(emptyMoneyDocument(), local, remote)
+  }
+  next = withUpdatedAt(next)
+  await uploadDriveFile(token, link.id, next)
+  return { document: next, base: serializeMoney(next) }
 }
 
 const SIGN_IN_ERRORS = new Set([
@@ -148,6 +187,10 @@ export function driveTokenFresh(): boolean {
   return cachedToken.expiresAt - Date.now() > TOKEN_REFRESH_MS
 }
 
+export function hasDriveSession(): boolean {
+  return readSession() !== null
+}
+
 export function clearDriveToken() {
   const value = currentDriveToken()
   const session = readSession()
@@ -176,13 +219,19 @@ export async function ensureDriveToken(retry = false): Promise<string | null> {
     try {
       return await requestDriveToken("")
     } catch (error) {
-      if (driveNeedsSignIn(error)) silentBlockedUntil = Date.now() + SILENT_COOLDOWN_MS
+      if (isFatalAuthError(error)) {
+        silentBlockedUntil = Date.now() + SILENT_COOLDOWN_MS
+      }
       return currentDriveToken()
     } finally {
       renewPromise = null
     }
   })()
   return renewPromise
+}
+
+function isFatalAuthError(error: unknown): boolean {
+  return error instanceof Error && (error.message === "auth" || error.message === "forbidden")
 }
 
 function rememberToken(token: CachedToken) {
@@ -277,8 +326,10 @@ async function requestAuthWorkerToken(interactive: boolean): Promise<string> {
     try {
       return await fetchWorkerAccessToken(session)
     } catch (error) {
-      forgetSession()
+      // Keep the refresh session on network blips / timeouts; only drop it when the Worker says auth is dead.
+      if (isFatalAuthError(error)) forgetSession()
       if (!interactive) throw error
+      if (!isFatalAuthError(error)) throw error
     }
   }
   if (!interactive) throw new Error("auth")
@@ -289,13 +340,20 @@ async function requestAuthWorkerToken(interactive: boolean): Promise<string> {
 }
 
 async function fetchWorkerAccessToken(session: string): Promise<string> {
-  const response = await fetch(`${authUrl()}/auth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session }),
-  })
+  let response: Response
+  try {
+    response = await fetch(`${authUrl()}/auth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session }),
+    })
+  } catch {
+    throw new Error("network")
+  }
   const data = (await response.json().catch(() => null)) as { access_token?: string; expires_in?: number; error?: string } | null
-  if (!response.ok || !data?.access_token) throw new Error(data?.error === "origin" ? "forbidden" : "auth")
+  if (response.status === 401 || data?.error === "auth") throw new Error("auth")
+  if (data?.error === "origin") throw new Error("forbidden")
+  if (!response.ok || !data?.access_token) throw new Error(response.ok ? "auth" : "network")
   rememberToken({ value: data.access_token, expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000 - 60_000 })
   return data.access_token
 }
@@ -367,7 +425,7 @@ function forgetSession() {
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error("auth")), ms)
+    const timer = window.setTimeout(() => reject(new Error("timeout")), ms)
     promise.then(
       (value) => {
         window.clearTimeout(timer)
@@ -391,11 +449,12 @@ export async function openDriveMoney(
   link: DriveLink | null,
   base: string | null,
 ): Promise<DriveSync> {
-  const currentText = serializeMoney(current)
+  const stamped = current.updatedAt ? current : withUpdatedAt(current)
+  const currentText = serializeMoney(stamped)
   let resolved = link ? await getDriveFile(token, link.id) : null
   if (!resolved) resolved = await findDriveFile(token)
   if (!resolved) {
-    const created = await createDriveFile(token, current)
+    const created = await createDriveFile(token, stamped)
     return { kind: "in-sync", link: created, base: currentText }
   }
   const driveText = await downloadDriveText(token, resolved.id)
@@ -403,13 +462,18 @@ export async function openDriveMoney(
   if (!document) throw new Error("invalid")
   const decision = decideSync(currentText, driveText, base)
   if (decision === "upload") {
-    if (!moneyHasData(current) && moneyHasData(document)) {
+    if (!moneyHasData(stamped) && moneyHasData(document)) {
+      // Never replace real Drive data with an empty browser document.
       return { kind: "opened", link: resolved, document, base: driveText }
     }
-    await uploadDriveFile(token, resolved.id, current)
+    const committed = await commitDriveMoney(token, resolved, stamped, base)
+    if (comparable(serializeMoney(committed.document)) !== comparable(currentText)) {
+      return { kind: "opened", link: resolved, document: committed.document, base: committed.base }
+    }
+    return { kind: "in-sync", link: resolved, base: committed.base }
   }
-  if (decision === "same" || decision === "upload") {
-    return { kind: "in-sync", link: resolved, base: decision === "upload" ? currentText : driveText }
+  if (decision === "same") {
+    return { kind: "in-sync", link: resolved, base: driveText }
   }
   if (decision === "download") return { kind: "opened", link: resolved, document, base: driveText }
   return { kind: "conflict", link: resolved, document, driveText }
@@ -498,8 +562,9 @@ async function driveFetch(url: string, token: string, init?: RequestInit): Promi
 export function driveErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof Error)) return fallback
   if (error.message === "forbidden") return "Google Drive blocked this request."
-  if (error.message === "network") return "Could not reach Google Drive."
+  if (error.message === "network" || error.message === "timeout") return "Could not reach Google Drive."
   if (error.message === "invalid") return "The Drive file is not a valid My Money file."
   if (error.message === "missing-client") return "Google Drive is not configured for this build."
+  if (error.message === "auth") return "Sign in to Google Drive to continue."
   return fallback
 }
