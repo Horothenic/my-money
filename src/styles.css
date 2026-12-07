@@ -274,8 +274,9 @@ button { font: inherit; color: inherit; }
 .history-stat > span {
   display: block;
   color: var(--muted);
-  font-size: 11px;
-  margin-bottom: 3px;
+  font-size: 13px;
+  font-weight: 550;
+  margin-bottom: 4px;
 }
 
 .history-stat strong {
