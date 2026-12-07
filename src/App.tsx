@@ -1725,6 +1725,16 @@ function CategorySettingsList({
   onAction: (category: Category) => void
   onEditColor: (category: Category) => void
 }) {
+  function moveCategory(id: string, direction: -1 | 1) {
+    const index = categories.findIndex((category) => category.id === id)
+    const nextIndex = index + direction
+    if (index < 0 || nextIndex < 0 || nextIndex >= categories.length) return
+    const next = [...categories]
+    const [item] = next.splice(index, 1)
+    next.splice(nextIndex, 0, item)
+    onChange(next)
+  }
+
   if (categories.length === 0) {
     return (
       <div className="settings-card">
@@ -1736,8 +1746,28 @@ function CategorySettingsList({
   }
   return (
     <div className="settings-card">
-      {categories.map((category) => (
+      {categories.map((category, index) => (
         <div className="settings-row category-settings-row" key={category.id}>
+          <div className="reorder-btns">
+            <button
+              type="button"
+              className="reorder-btn"
+              aria-label={`Move ${category.name} up`}
+              disabled={index === 0}
+              onClick={() => moveCategory(category.id, -1)}
+            >
+              ▴
+            </button>
+            <button
+              type="button"
+              className="reorder-btn"
+              aria-label={`Move ${category.name} down`}
+              disabled={index === categories.length - 1}
+              onClick={() => moveCategory(category.id, 1)}
+            >
+              ▾
+            </button>
+          </div>
           <button
             type="button"
             className="swatch-btn"

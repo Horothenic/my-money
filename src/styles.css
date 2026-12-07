@@ -1369,10 +1369,41 @@ button.marker-btn {
 
 .category-settings-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(72px, 88px) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) minmax(72px, 88px) auto;
   gap: 8px;
   align-items: center;
   padding: 8px 10px;
+}
+
+.reorder-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.reorder-btn {
+  appearance: none;
+  width: 22px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reorder-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg);
+}
+
+.reorder-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
 }
 
 .party-settings-row {
@@ -1874,7 +1905,7 @@ button.marker-btn {
     grid-template-columns: auto 1fr;
   }
   .category-settings-row {
-    grid-template-columns: auto minmax(0, 1fr) minmax(64px, 76px) auto;
+    grid-template-columns: auto auto minmax(0, 1fr) minmax(64px, 76px) auto;
     gap: 6px;
   }
   .category-settings-row .remove-btn {
