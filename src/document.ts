@@ -176,26 +176,63 @@ function mergeById<T extends { id: string }>(base: T[], local: T[], remote: T[])
   const localMap = indexById(local)
   const remoteMap = indexById(remote)
   const ids = new Set([...baseMap.keys(), ...localMap.keys(), ...remoteMap.keys()])
-  const merged: T[] = []
+  const items = new Map<string, T>()
   for (const id of ids) {
     const baseItem = baseMap.get(id)
     const localItem = localMap.get(id)
     const remoteItem = remoteMap.get(id)
     if (localItem && remoteItem) {
-      if (stableEqual(localItem, remoteItem) || !baseItem || stableEqual(baseItem, remoteItem)) merged.push(localItem)
-      else if (stableEqual(baseItem, localItem)) merged.push(remoteItem)
-      else merged.push(localItem)
+      if (stableEqual(localItem, remoteItem) || !baseItem || stableEqual(baseItem, remoteItem)) items.set(id, localItem)
+      else if (stableEqual(baseItem, localItem)) items.set(id, remoteItem)
+      else items.set(id, localItem)
       continue
     }
     if (localItem && !remoteItem) {
-      if (!baseItem || !stableEqual(baseItem, localItem)) merged.push(localItem)
+      if (!baseItem || !stableEqual(baseItem, localItem)) items.set(id, localItem)
       continue
     }
     if (!localItem && remoteItem) {
-      if (!baseItem || !stableEqual(baseItem, remoteItem)) merged.push(remoteItem)
+      if (!baseItem || !stableEqual(baseItem, remoteItem)) items.set(id, remoteItem)
     }
   }
-  return merged
+  // Keep list order from the side that changed it; base-map iteration alone drops reorders.
+  const order = mergeIdOrder(
+    base.map((item) => item.id),
+    local.map((item) => item.id),
+    remote.map((item) => item.id),
+    items,
+  )
+  return order.map((id) => items.get(id)!).filter(Boolean)
+}
+
+function mergeIdOrder(
+  base: string[],
+  local: string[],
+  remote: string[],
+  alive: Map<string, unknown>,
+): string[] {
+  const baseKey = base.join("\0")
+  const localKey = local.join("\0")
+  const remoteKey = remote.join("\0")
+  let preferred = local
+  if (localKey === remoteKey) preferred = local
+  else if (localKey === baseKey) preferred = remote
+  else if (remoteKey === baseKey) preferred = local
+  else preferred = local
+
+  const seen = new Set<string>()
+  const ordered: string[] = []
+  for (const id of preferred) {
+    if (!alive.has(id) || seen.has(id)) continue
+    seen.add(id)
+    ordered.push(id)
+  }
+  for (const id of [...local, ...remote, ...base]) {
+    if (!alive.has(id) || seen.has(id)) continue
+    seen.add(id)
+    ordered.push(id)
+  }
+  return ordered
 }
 
 function indexById<T extends { id: string }>(items: T[]): Map<string, T> {

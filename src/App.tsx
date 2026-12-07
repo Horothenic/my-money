@@ -1763,14 +1763,58 @@ function CategorySettingsList({
   onAction: (category: Category) => void
   onEditColor: (category: Category) => void
 }) {
-  function moveCategory(id: string, direction: -1 | 1) {
-    const index = categories.findIndex((category) => category.id === id)
-    const nextIndex = index + direction
-    if (index < 0 || nextIndex < 0 || nextIndex >= categories.length) return
-    const next = [...categories]
-    const [item] = next.splice(index, 1)
-    next.splice(nextIndex, 0, item)
+  const listRef = useRef<HTMLDivElement>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const draggingIdRef = useRef<string | null>(null)
+  const categoriesRef = useRef(categories)
+  categoriesRef.current = categories
+
+  function moveCategoryTo(id: string, toIndex: number) {
+    const list = categoriesRef.current
+    const fromIndex = list.findIndex((category) => category.id === id)
+    if (fromIndex < 0 || toIndex < 0 || toIndex >= list.length || fromIndex === toIndex) return
+    const next = [...list]
+    const [item] = next.splice(fromIndex, 1)
+    next.splice(toIndex, 0, item)
     onChange(next)
+  }
+
+  function indexFromClientY(clientY: number): number {
+    const rows = listRef.current?.querySelectorAll<HTMLElement>("[data-cat-id]")
+    if (!rows || rows.length === 0) return 0
+    for (let i = 0; i < rows.length; i += 1) {
+      const rect = rows[i].getBoundingClientRect()
+      if (clientY < rect.top + rect.height / 2) return i
+    }
+    return rows.length - 1
+  }
+
+  function startDrag(id: string, event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0 || categories.length < 2) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    draggingIdRef.current = id
+    setDraggingId(id)
+    document.body.style.userSelect = "none"
+    document.body.style.cursor = "grabbing"
+
+    const onMove = (ev: PointerEvent) => {
+      const dragId = draggingIdRef.current
+      if (!dragId) return
+      moveCategoryTo(dragId, indexFromClientY(ev.clientY))
+    }
+    const onUp = () => {
+      draggingIdRef.current = null
+      setDraggingId(null)
+      document.body.style.userSelect = ""
+      document.body.style.cursor = ""
+      document.removeEventListener("pointermove", onMove)
+      document.removeEventListener("pointerup", onUp)
+      document.removeEventListener("pointercancel", onUp)
+    }
+    document.addEventListener("pointermove", onMove)
+    document.addEventListener("pointerup", onUp)
+    document.addEventListener("pointercancel", onUp)
   }
 
   if (categories.length === 0) {
@@ -1783,29 +1827,22 @@ function CategorySettingsList({
     )
   }
   return (
-    <div className="settings-card">
-      {categories.map((category, index) => (
-        <div className="settings-row category-settings-row" key={category.id}>
-          <div className="reorder-btns">
-            <button
-              type="button"
-              className="reorder-btn"
-              aria-label={`Move ${category.name} up`}
-              disabled={index === 0}
-              onClick={() => moveCategory(category.id, -1)}
-            >
-              ▴
-            </button>
-            <button
-              type="button"
-              className="reorder-btn"
-              aria-label={`Move ${category.name} down`}
-              disabled={index === categories.length - 1}
-              onClick={() => moveCategory(category.id, 1)}
-            >
-              ▾
-            </button>
-          </div>
+    <div className="settings-card" ref={listRef}>
+      {categories.map((category) => (
+        <div
+          className={`settings-row category-settings-row${draggingId === category.id ? " dragging" : ""}`}
+          data-cat-id={category.id}
+          key={category.id}
+        >
+          <button
+            type="button"
+            className="drag-handle"
+            aria-label={`Drag to reorder ${category.name}`}
+            disabled={categories.length < 2}
+            onPointerDown={(event) => startDrag(category.id, event)}
+          >
+            ⠿
+          </button>
           <button
             type="button"
             className="swatch-btn"
