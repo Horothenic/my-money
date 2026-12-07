@@ -41,32 +41,37 @@ import {
 } from "./localStore"
 import { MonthDash } from "./MonthDash"
 import {
+  applyPartyPayment,
+  entriesForCategories,
   entriesInMonth,
   filterEntries,
   formatEntryDay,
   formatMoney,
   formatMonthDay,
+  formatMonthPrefix,
   formatMonthYear,
   formatToolbarDate,
   groupEntriesByDate,
   isoDate,
-  newId,
-  applyPartyPayment,
-  removePartyPayment,
   monthlyCategories,
+  monthsInYear,
+  newId,
   nextCategoryColor,
   nextPartyColor,
-  sortPartiesByStarted,
   paneLabel,
   panes,
   parseMoneyInput,
+  removePartyPayment,
+  shortMonthLabel,
   sidePanes,
+  sortPartiesByStarted,
   spentByCategory,
   spentInCategories,
   temporaryCategories,
   totalLimit,
   totalPartyAmount,
   totalSpent,
+  yearsWithEntries,
   type Category,
   type Entry,
   type Pane,
@@ -91,12 +96,12 @@ const monthLabel = formatMonthYear(new Date())
 function storedPane(): Pane {
   try {
     const value = localStorage.getItem(PANE_KEY)
-    if (value === "budget" || value === "debts" || value === "loans") return value
+    if (value === "budget" || value === "history" || value === "debts" || value === "loans") return value
     if (value === "flow") return "budget"
   } catch {
     /* Storage can be blocked in a private window. */
   }
-  return "budget"
+  return "history"
 }
 
 function storedSide(): SidePane {
@@ -132,6 +137,7 @@ function rememberBudgetWidth(width: number) {
 
 export function App() {
   const [pane, setPane] = useState<Pane>(storedPane)
+  const [historyBackTick, setHistoryBackTick] = useState(0)
   const [side, setSide] = useState<SidePane>(storedSide)
   const [theme, setTheme] = useState<ThemeName>(storedTheme)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -515,6 +521,7 @@ export function App() {
   }
 
   function choosePane(next: Pane) {
+    if (next === "history") setHistoryBackTick((tick) => tick + 1)
     setPane(next)
     setBudgetSettingsOpen(false)
     setEntriesOpen(false)
@@ -628,6 +635,8 @@ export function App() {
           }}
           onPickCategory={(id) => setSpendCategoryId(id)}
         />
+
+        <HistoryPane categories={categories} entries={entries} backTick={historyBackTick} />
 
         <div
           className={dragging ? "splitter dragging" : "splitter"}
@@ -820,6 +829,368 @@ export function App() {
   )
 }
 
+function HistoryPane({
+  categories,
+  entries,
+  backTick,
+}: {
+  categories: Category[]
+  entries: Entry[]
+  backTick: number
+}) {
+  const years = useMemo(() => yearsWithEntries(entries), [entries])
+  const fallbackYear = String(new Date().getFullYear())
+  const [year, setYear] = useState(() => years[0] ?? fallbackYear)
+  const [openMonth, setOpenMonth] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (years.length === 0) return
+    if (!years.includes(year)) setYear(years[0])
+  }, [years, year])
+
+  useEffect(() => {
+    if (backTick === 0) return
+    setOpenMonth(null)
+  }, [backTick])
+
+  const temps = useMemo(() => categories.filter((category) => category.temporary), [categories])
+  const yearEntries = useMemo(
+    () => entries.filter((entry) => entry.date.startsWith(year)),
+    [entries, year],
+  )
+  const yearSpent = totalSpent(yearEntries)
+  const monthlyBudget = totalLimit(monthlyCategories(categories))
+  const yearBudget = monthlyBudget * 12
+  const monthsWithSpend = useMemo(
+    () => monthsInYear(year).filter((prefix) => yearEntries.some((entry) => entry.date.startsWith(prefix))).length,
+    [year, yearEntries],
+  )
+  const realMonthlyAvg = monthsWithSpend > 0 ? Math.round(yearSpent / monthsWithSpend) : 0
+  const monthRows = useMemo(() => {
+    const prefixes = monthsInYear(year)
+    return prefixes.map((prefix) => {
+      const monthEntries = yearEntries.filter((entry) => entry.date.startsWith(prefix))
+      const spent = totalSpent(monthEntries)
+      const temp = totalSpent(entriesForCategories(monthEntries, temps))
+      const scale = Math.max(spent, monthlyBudget, 1)
+      const segments = categories
+        .map((category) => {
+          const value = spentByCategory(monthEntries, category.id)
+          return {
+            id: category.id,
+            color: category.color,
+            value,
+            pct: Math.round((value / scale) * 1000) / 10,
+          }
+        })
+        .filter((segment) => segment.value > 0)
+        .sort((a, b) => b.value - a.value)
+      return {
+        prefix,
+        spent,
+        temp,
+        budget: monthlyBudget,
+        over: monthlyBudget > 0 && spent > monthlyBudget,
+        remainingPct: monthlyBudget > spent ? Math.round(((monthlyBudget - spent) / scale) * 1000) / 10 : 0,
+        segments,
+      }
+    })
+  }, [year, yearEntries, temps, monthlyBudget, categories])
+
+  const yearIndex = years.indexOf(year)
+  const canPrev = yearIndex >= 0 && yearIndex < years.length - 1
+  const canNext = yearIndex > 0
+
+  if (openMonth) {
+    return (
+      <HistoryMonthDetail
+        month={openMonth}
+        categories={categories}
+        entries={entries}
+        onBack={() => setOpenMonth(null)}
+      />
+    )
+  }
+
+  return (
+    <section className="pane pane-history">
+      <div className="pane-scroll">
+        <div className="pane-toolbar">
+          <div>
+            <p className="eyebrow">Longer view</p>
+            <h1>History</h1>
+          </div>
+          <div className="history-year-nav" role="group" aria-label="Year">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Previous year"
+              disabled={!canPrev}
+              onClick={() => canPrev && setYear(years[yearIndex + 1])}
+            >
+              ‹
+            </button>
+            <strong className="history-year">{year}</strong>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Next year"
+              disabled={!canNext}
+              onClick={() => canNext && setYear(years[yearIndex - 1])}
+            >
+              ›
+            </button>
+          </div>
+        </div>
+
+        <div className="history-year-stats duo">
+          <div className="history-stat">
+            <span>Year</span>
+            <strong>
+              {yearBudget > 0 ? (
+                <>
+                  <span className={yearSpent > yearBudget ? "cmp-actual over" : "cmp-actual"}>{formatMoney(yearSpent)}</span>
+                  <span className="cmp-sep"> / </span>
+                  <span className="cmp-budget">{formatMoney(yearBudget)}</span>
+                </>
+              ) : (
+                formatMoney(yearSpent)
+              )}
+            </strong>
+          </div>
+          <div className="history-stat">
+            <span>Monthly avg</span>
+            <strong>
+              {monthsWithSpend > 0 ? (
+                monthlyBudget > 0 ? (
+                  <>
+                    <span className={realMonthlyAvg > monthlyBudget ? "cmp-actual over" : "cmp-actual"}>
+                      {formatMoney(realMonthlyAvg)}
+                    </span>
+                    <span className="cmp-sep"> / </span>
+                    <span className="cmp-budget">{formatMoney(monthlyBudget)}</span>
+                  </>
+                ) : (
+                  formatMoney(realMonthlyAvg)
+                )
+              ) : (
+                "—"
+              )}
+            </strong>
+          </div>
+        </div>
+
+        <p className="lede">Tap a month to see every expense. Temps only break down inside each month.</p>
+
+        {yearEntries.length === 0 ? (
+          <div className="empty">
+            <p>No spending in {year} yet.</p>
+            <p className="hint">Log Budget spending, then the year fills in.</p>
+          </div>
+        ) : (
+          <ul className="history-month-list">
+            {monthRows
+              .filter((row) => row.spent > 0)
+              .reverse()
+              .map((row) => (
+                <li key={row.prefix}>
+                  <button type="button" className="history-month-row" onClick={() => setOpenMonth(row.prefix)}>
+                    <span className="history-month-top">
+                      <span className="history-month-label">
+                        <strong>{shortMonthLabel(row.prefix)}</strong>
+                        {row.temp > 0 ? <span className="soft">Temp {formatMoney(row.temp)}</span> : null}
+                      </span>
+                      <span className="amt">
+                        {row.budget > 0 ? (
+                          <>
+                            <span className={row.over ? "cmp-actual over" : "cmp-actual"}>{formatMoney(row.spent)}</span>
+                            <span className="cmp-sep"> / </span>
+                            <span className="cmp-budget">{formatMoney(row.budget)}</span>
+                          </>
+                        ) : (
+                          formatMoney(row.spent)
+                        )}
+                      </span>
+                    </span>
+                    <span className="history-month-bar" aria-hidden="true">
+                      {row.segments.map((segment) => (
+                        <i
+                          key={segment.id}
+                          className="bar-fill"
+                          style={{ width: `${Math.max(segment.pct, segment.value > 0 ? 2 : 0)}%`, background: segment.color }}
+                        />
+                      ))}
+                      {row.remainingPct > 0 ? <i className="bar-remain" style={{ width: `${row.remainingPct}%` }} /> : null}
+                    </span>
+                  </button>
+                </li>
+              ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function HistoryMonthDetail({
+  month,
+  categories,
+  entries,
+  onBack,
+}: {
+  month: string
+  categories: Category[]
+  entries: Entry[]
+  onBack: () => void
+}) {
+  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const monthEntries = useMemo(() => entriesInMonth(entries, month), [entries, month])
+  const monthly = useMemo(() => categories.filter((category) => !category.temporary), [categories])
+  const temps = useMemo(() => categories.filter((category) => category.temporary), [categories])
+  const visibleChips = useMemo(() => {
+    const usedIds = new Set(monthEntries.map((entry) => entry.categoryId))
+    return categories.filter((category) => usedIds.has(category.id))
+  }, [categories, monthEntries])
+  const byId = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories])
+  const visible = useMemo(
+    () => filterEntries(monthEntries, { categoryId, todayOnly: false }),
+    [monthEntries, categoryId],
+  )
+  const groups = useMemo(() => groupEntriesByDate(visible), [visible])
+  const spent = totalSpent(monthEntries)
+  const normal = totalSpent(entriesForCategories(monthEntries, monthly))
+  const temp = totalSpent(entriesForCategories(monthEntries, temps))
+  const budget = totalLimit(monthlyCategories(categories))
+  const overBudget = budget > 0 && spent > budget
+  const left = Math.max(0, budget - spent)
+  const over = overBudget ? spent - budget : 0
+  const slices = useMemo(() => {
+    return categories
+      .map((category) => ({
+        id: category.id,
+        label: category.name,
+        value: spentByCategory(monthEntries, category.id),
+        color: category.color,
+      }))
+      .filter((slice) => slice.value > 0)
+      .sort((a, b) => b.value - a.value)
+  }, [categories, monthEntries])
+
+  return (
+    <section className="pane pane-history">
+      <div className="pane-scroll">
+        <div className="pane-toolbar">
+          <div>
+            <p className="eyebrow">
+              <button type="button" className="text-link" onClick={onBack}>
+                History
+              </button>
+              {" / "}
+              {yearFromPrefix(month)}
+            </p>
+            <h1>{formatMonthPrefix(month)}</h1>
+          </div>
+        </div>
+
+        <PieDash
+          label={formatMonthPrefix(month)}
+          slices={slices}
+          stats={[
+            moneyStat("Spent", spent),
+            overBudget
+              ? { label: "Over", value: moneyStat("Over", over).value, tone: "danger" }
+              : { label: "Left", value: budget > 0 ? moneyStat("Left", left).value : "—" },
+            { label: "Budget", value: budget > 0 ? moneyStat("Budget", budget).value : "—" },
+          ]}
+        />
+
+        <div className="history-year-stats compact">
+          <div className="history-stat">
+            <span>Monthly</span>
+            <strong>{formatMoney(normal)}</strong>
+          </div>
+          <div className="history-stat">
+            <span>Temp</span>
+            <strong>{formatMoney(temp)}</strong>
+          </div>
+          <div className="history-stat">
+            <span>Entries</span>
+            <strong>{String(visible.length)}</strong>
+          </div>
+        </div>
+
+        <div className="filter-chips history-months" role="listbox" aria-label="Category filter">
+          <button
+            type="button"
+            className={categoryId === null ? "filter-chip on" : "filter-chip"}
+            onClick={() => setCategoryId(null)}
+          >
+            All
+          </button>
+          {visibleChips.map((category) => (
+            <button
+              key={category.id}
+              type="button"
+              className={categoryId === category.id ? "filter-chip on" : "filter-chip"}
+              onClick={() => setCategoryId(category.id)}
+            >
+              <i className="chip-dot" style={{ background: category.color }} aria-hidden="true" />
+              {category.name}
+              {category.temporary ? " · Temp" : ""}
+            </button>
+          ))}
+        </div>
+
+        {groups.length === 0 ? (
+          <div className="empty">
+            <p>No spending matches these filters.</p>
+          </div>
+        ) : (
+          <div className="entry-groups">
+            {groups.map((group) => (
+              <section key={group.date} className="entry-group">
+                <div className="entry-group-head">
+                  <span>{formatEntryDay(group.date)}</span>
+                  <span className="soft">{formatMoney(group.total)}</span>
+                </div>
+                <ul className="entry-rows">
+                  {group.entries.map((entry) => {
+                    const category = byId.get(entry.categoryId)
+                    return (
+                      <li key={entry.id}>
+                        <div className="entry-row static">
+                          <span
+                            className="marker"
+                            style={{ background: category?.color ?? "#8B949E" }}
+                            aria-hidden="true"
+                          />
+                          <div className="entry-copy">
+                            <strong>
+                              {category?.name ?? "Removed category"}
+                              {category?.temporary ? <span className="temp-badge inline">Temp</span> : null}
+                              {category?.archived ? <span className="temp-badge inline archived">Archived</span> : null}
+                            </strong>
+                            {entry.note ? <span className="entry-note">{entry.note}</span> : null}
+                          </div>
+                          <span className="amt">{formatMoney(entry.amount)}</span>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function yearFromPrefix(prefix: string): string {
+  return prefix.slice(0, 4)
+}
+
 function categoryBarPct(used: number, limit: number): { withinPct: number; overPct: number; over: boolean; overAmount: number } {
   const hasLimit = limit > 0
   const over = hasLimit && used > limit
@@ -856,7 +1227,10 @@ function BudgetPane({
 }) {
   const monthly = monthlyCategories(categories)
   const temps = temporaryCategories(categories)
-  const spent = spentInCategories(entries, monthly)
+  const active = [...monthly, ...temps]
+  const monthEntries = useMemo(() => entriesInMonth(entries), [entries])
+  // Temps are organizational, but their spend still counts against the monthly budget envelope.
+  const spent = spentInCategories(monthEntries, active)
   const limit = totalLimit(monthly)
 
   return (
@@ -877,9 +1251,9 @@ function BudgetPane({
           </div>
         </div>
 
-        <MonthDash categories={monthly} entries={entries} spent={spent} limit={limit} />
+        <MonthDash categories={active} entries={monthEntries} spent={spent} limit={limit} />
 
-        <p className="lede">Tap a category to log what you spent.</p>
+        <p className="lede">Tap a category to log what you spent. Temps still count toward this month’s budget.</p>
 
         {monthly.length === 0 && temps.length === 0 ? (
           <div className="empty">
@@ -888,8 +1262,8 @@ function BudgetPane({
           </div>
         ) : (
           <ul className="category-list">
-            {[...monthly, ...temps].map((category) => {
-              const used = spentByCategory(entries, category.id)
+            {active.map((category) => {
+              const used = spentByCategory(monthEntries, category.id)
               const { withinPct, overPct, over, overAmount } = categoryBarPct(used, category.limit)
               const amountLabel = categoryAmountLabel(used, category.limit, over, overAmount)
               return (
@@ -1202,14 +1576,10 @@ function EntriesRegister({
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [todayOnly, setTodayOnly] = useState(false)
   const [editing, setEditing] = useState<Entry | null>(null)
-  // Temporary spending stays out of This month so the register matches the monthly chart.
-  const monthly = useMemo(() => categories.filter((category) => !category.temporary), [categories])
-  const monthlyIds = useMemo(() => new Set(monthly.map((category) => category.id)), [monthly])
-  const byId = useMemo(() => new Map(monthly.map((category) => [category.id, category])), [monthly])
-  const monthEntries = useMemo(
-    () => entriesInMonth(entries).filter((entry) => monthlyIds.has(entry.categoryId)),
-    [entries, monthlyIds],
-  )
+  // Full month diary: Temps included here; Budget pie still stays monthly-only.
+  const chipCategories = useMemo(() => categories.filter((category) => !category.archived), [categories])
+  const byId = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories])
+  const monthEntries = useMemo(() => entriesInMonth(entries), [entries])
   const visible = useMemo(
     () => filterEntries(monthEntries, { categoryId, todayOnly, today }),
     [monthEntries, categoryId, todayOnly],
@@ -1262,7 +1632,7 @@ function EntriesRegister({
           >
             All
           </button>
-          {monthly.map((category) => (
+          {chipCategories.map((category) => (
             <button
               key={category.id}
               type="button"
@@ -1271,6 +1641,7 @@ function EntriesRegister({
             >
               <i className="chip-dot" style={{ background: category.color }} aria-hidden="true" />
               {category.name}
+              {category.temporary ? " · Temp" : ""}
             </button>
           ))}
         </div>
@@ -1299,7 +1670,10 @@ function EntriesRegister({
                             aria-hidden="true"
                           />
                           <div className="entry-copy">
-                            <strong>{category?.name ?? "Removed category"}</strong>
+                            <strong>
+                              {category?.name ?? "Removed category"}
+                              {category?.temporary ? <span className="temp-badge inline">Temp</span> : null}
+                            </strong>
                             {entry.note ? <span className="entry-note">{entry.note}</span> : null}
                           </div>
                           <span className="amt">{formatMoney(entry.amount)}</span>
@@ -1317,7 +1691,7 @@ function EntriesRegister({
       {editingLive && (
         <EditEntrySheet
           entry={editingLive}
-          categories={monthly}
+          categories={chipCategories}
           onClose={() => setEditing(null)}
           onSave={(next) => {
             onUpdate(next)

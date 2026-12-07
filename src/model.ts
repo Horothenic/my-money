@@ -1,4 +1,4 @@
-export type Pane = "budget" | "debts" | "loans"
+export type Pane = "budget" | "history" | "debts" | "loans"
 export type SidePane = "debts" | "loans"
 
 export type Category = {
@@ -119,11 +119,12 @@ export type Party = {
 
 export const paneLabel: Record<Pane, string> = {
   budget: "Budget",
+  history: "History",
   debts: "Debts",
   loans: "Loans",
 }
 
-export const panes: Pane[] = ["budget", "debts", "loans"]
+export const panes: Pane[] = ["budget", "history", "debts", "loans"]
 export const sidePanes: SidePane[] = ["debts", "loans"]
 
 export function newId(): string {
@@ -153,6 +154,46 @@ export function formatMonthDay(iso: string): string {
 
 export function formatMonthYear(date: Date): string {
   return date.toLocaleDateString("en-US", { month: "long", year: "numeric" })
+}
+
+export function formatMonthPrefix(prefix: string): string {
+  const [year, month] = prefix.split("-").map(Number)
+  if (!year || !month) return prefix
+  return formatMonthYear(new Date(year, month - 1, 1))
+}
+
+/** Months that have at least one entry, newest first (`YYYY-MM`). */
+export function monthsWithEntries(entries: Entry[]): string[] {
+  const months = new Set<string>()
+  for (const entry of entries) {
+    if (entry.date.length >= 7) months.add(entry.date.slice(0, 7))
+  }
+  return [...months].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+}
+
+/** Calendar years that have spending, newest first (`YYYY`). */
+export function yearsWithEntries(entries: Entry[]): string[] {
+  const years = new Set<string>()
+  for (const entry of entries) {
+    if (entry.date.length >= 4) years.add(entry.date.slice(0, 4))
+  }
+  return [...years].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+}
+
+/** All twelve `YYYY-MM` prefixes for a calendar year. */
+export function monthsInYear(year: string): string[] {
+  return Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, "0")}`)
+}
+
+export function shortMonthLabel(prefix: string): string {
+  const [year, month] = prefix.split("-").map(Number)
+  if (!year || !month) return prefix
+  return new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short" })
+}
+
+export function entriesForCategories(entries: Entry[], categories: Category[]): Entry[] {
+  const ids = new Set(categories.map((category) => category.id))
+  return entries.filter((entry) => ids.has(entry.categoryId))
 }
 
 export function formatMoney(cents: number): string {
