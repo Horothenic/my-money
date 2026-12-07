@@ -1447,35 +1447,41 @@ button.marker-btn {
   padding: 8px 10px;
 }
 
-.reorder-btns {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.reorder-btn {
+.drag-handle {
   appearance: none;
   width: 22px;
-  height: 16px;
+  height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1;
-  cursor: pointer;
+  letter-spacing: -0.08em;
+  cursor: grab;
+  touch-action: none;
 }
 
-.reorder-btn:hover:not(:disabled) {
+.drag-handle:hover:not(:disabled) {
   color: var(--text);
   background: var(--bg);
 }
 
-.reorder-btn:disabled {
+.drag-handle:disabled {
   opacity: 0.28;
   cursor: default;
+}
+
+.category-settings-row.dragging {
+  background: color-mix(in srgb, var(--accent-bg) 55%, var(--raised));
+  opacity: 0.92;
+}
+
+.category-settings-row.dragging .drag-handle {
+  cursor: grabbing;
+  color: var(--text);
 }
 
 .party-settings-row {
