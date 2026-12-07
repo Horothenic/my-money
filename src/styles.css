@@ -215,26 +215,23 @@ button { font: inherit; color: inherit; }
 .pane-budget {
   width: var(--budget-width, 480px);
   min-width: 280px;
-  max-width: calc(100% - 289px);
   flex: none;
+  container-type: inline-size;
+  container-name: budget-pane;
 }
-
-.pane-side { flex: 1; }
 
 .pane-history {
-  display: none;
-  flex: 1;
-  min-width: 0;
-}
-
-.app[data-pane="history"] .pane-budget,
-.app[data-pane="history"] .pane-side,
-.app[data-pane="history"] .splitter {
-  display: none;
-}
-
-.app[data-pane="history"] .pane-history {
   display: flex;
+  width: var(--history-width, 420px);
+  min-width: 280px;
+  flex: none;
+  container-type: inline-size;
+  container-name: history-pane;
+}
+
+.pane-side {
+  flex: 1;
+  min-width: 260px;
 }
 
 .history-year-nav {
@@ -254,6 +251,7 @@ button { font: inherit; color: inherit; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin: 0 0 14px;
+  min-width: 0;
 }
 
 .history-year-stats.duo {
@@ -265,10 +263,12 @@ button { font: inherit; color: inherit; }
 }
 
 .history-stat {
+  min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--raised);
+  overflow: hidden;
 }
 
 .history-stat > span {
@@ -280,11 +280,23 @@ button { font: inherit; color: inherit; }
 }
 
 .history-stat strong {
-  display: block;
-  font-size: 15px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.3em;
+  row-gap: 2px;
+  min-width: 0;
+  font-size: clamp(12px, 3.4cqi, 15px);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.cmp-actual,
+.cmp-budget,
+.cmp-sep {
+  min-width: 0;
 }
 
 .cmp-actual.over {
@@ -294,6 +306,16 @@ button { font: inherit; color: inherit; }
 .cmp-budget,
 .cmp-sep {
   color: var(--text);
+}
+
+@container history-pane (max-width: 360px) {
+  .history-year-stats.duo {
+    grid-template-columns: 1fr;
+  }
+
+  .pane-toolbar {
+    flex-wrap: wrap;
+  }
 }
 
 .history-month-list {
@@ -329,6 +351,7 @@ button { font: inherit; color: inherit; }
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
 }
 
 .history-month-label {
@@ -338,6 +361,7 @@ button { font: inherit; color: inherit; }
   column-gap: 8px;
   row-gap: 0;
   min-width: 0;
+  flex: 1;
 }
 
 .history-month-label strong {
@@ -349,12 +373,21 @@ button { font: inherit; color: inherit; }
 }
 
 .history-month-row .amt {
-  flex: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: clamp(11px, 3.2cqi, 13px);
   color: var(--text);
   font-weight: 650;
   text-align: right;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 0.25em;
+  row-gap: 1px;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 
 .history-month-row .amt .cmp-actual.over {
@@ -453,7 +486,9 @@ button { font: inherit; color: inherit; }
 .pane-scroll {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 16px max(16px, env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   display: flex;
@@ -492,6 +527,11 @@ button { font: inherit; color: inherit; }
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
+}
+
+.pane-toolbar > div:first-child {
+  min-width: 0;
 }
 
 .pane-actions {
@@ -525,13 +565,15 @@ button { font: inherit; color: inherit; }
   color: var(--text-soft);
   font-size: 15px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .month-dash {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 14px;
   align-items: center;
+  min-width: 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -569,12 +611,12 @@ button { font: inherit; color: inherit; }
 }
 
 .month-stats strong {
-  font-size: 14px;
+  min-width: 0;
+  font-size: clamp(11px, 3.2cqi, 14px);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .category-list {
@@ -651,10 +693,15 @@ button.marker-btn {
 }
 
 .category-card .amt {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 65%;
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--muted);
-  white-space: nowrap;
+  text-align: right;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .category-card .amt.over {
@@ -1844,7 +1891,8 @@ button.marker-btn {
   color: var(--text);
 }
 
-@media (max-width: 760px) {
+/* Phone portrait, or short landscape where three columns won't fit. */
+@media (max-width: 760px), (max-height: 500px) {
   .vdiv, .toolbar-date.long { display: none; }
   .toolbar-date.short { display: inline; }
   .phone-segment { display: flex; }
@@ -1855,10 +1903,17 @@ button.marker-btn {
     max-width: none;
     flex: 1;
   }
+  .pane-history,
+  .pane-side {
+    width: auto;
+    min-width: 0;
+    flex: 1;
+  }
   .app[data-pane="budget"] .pane-side,
   .app[data-pane="budget"] .pane-history,
   .app[data-pane="history"] .pane-budget,
   .app[data-pane="history"] .pane-side,
+  .app[data-pane="history"] .splitter,
   .app[data-pane="debts"] .pane-budget,
   .app[data-pane="debts"] .pane-history,
   .app[data-pane="loans"] .pane-budget,

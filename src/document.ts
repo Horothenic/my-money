@@ -1,16 +1,51 @@
 import { withCategoryColor, withPartyColor, type Category, type Entry, type Party } from "./model"
 
+export type ColumnLayout = {
+  budget: number
+  history: number
+}
+
+export const defaultColumnLayout: ColumnLayout = { budget: 480, history: 420 }
+
 export type MoneyDocument = {
   version: 1
   categories: Category[]
   entries: Entry[]
   debts: Party[]
   loans: Party[]
+  layout: ColumnLayout
   updatedAt: string
 }
 
+export function clampColumnWidth(value: number, fallback = 280): number {
+  if (!Number.isFinite(value)) return fallback
+  return Math.round(Math.min(Math.max(value, 280), 1600))
+}
+
+export function normalizeColumnLayout(raw: unknown): ColumnLayout {
+  const data = raw && typeof raw === "object" ? (raw as Partial<ColumnLayout>) : {}
+  return {
+    budget: clampColumnWidth(
+      typeof data.budget === "number" ? data.budget : defaultColumnLayout.budget,
+      defaultColumnLayout.budget,
+    ),
+    history: clampColumnWidth(
+      typeof data.history === "number" ? data.history : defaultColumnLayout.history,
+      defaultColumnLayout.history,
+    ),
+  }
+}
+
 export function emptyMoneyDocument(): MoneyDocument {
-  return { version: 1, categories: [], entries: [], debts: [], loans: [], updatedAt: "" }
+  return {
+    version: 1,
+    categories: [],
+    entries: [],
+    debts: [],
+    loans: [],
+    layout: { ...defaultColumnLayout },
+    updatedAt: "",
+  }
 }
 
 export function moneyDocumentFromState(input: {
@@ -18,6 +53,7 @@ export function moneyDocumentFromState(input: {
   entries: Entry[]
   debts: Party[]
   loans: Party[]
+  layout?: ColumnLayout
   updatedAt?: string
 }): MoneyDocument {
   return {
@@ -26,6 +62,7 @@ export function moneyDocumentFromState(input: {
     entries: input.entries,
     debts: input.debts,
     loans: input.loans,
+    layout: normalizeColumnLayout(input.layout ?? defaultColumnLayout),
     updatedAt: input.updatedAt ?? "",
   }
 }
@@ -42,6 +79,7 @@ export function mergeMoneyDocuments(base: MoneyDocument, local: MoneyDocument, r
     entries: mergeById(base.entries, local.entries, remote.entries),
     debts: mergeById(base.debts, local.debts, remote.debts),
     loans: mergeById(base.loans, local.loans, remote.loans),
+    layout: mergeColumnLayout(base.layout, local.layout, remote.layout),
     updatedAt: newerStamp(local.updatedAt, remote.updatedAt),
   }
 }
@@ -54,6 +92,7 @@ export function serializeMoney(doc: MoneyDocument): string {
       entries: doc.entries,
       debts: doc.debts,
       loans: doc.loans,
+      layout: normalizeColumnLayout(doc.layout),
       updatedAt: doc.updatedAt ?? "",
     },
     null,
@@ -100,7 +139,15 @@ export function parseMoneyDocument(raw: string): MoneyDocument | null {
           .map((item, index) => withPartyColor(item, index))
       : []
     const updatedAt = typeof data.updatedAt === "string" ? data.updatedAt : ""
-    return { version: 1, categories, entries, debts, loans, updatedAt }
+    return {
+      version: 1,
+      categories,
+      entries,
+      debts,
+      loans,
+      layout: normalizeColumnLayout(data.layout),
+      updatedAt,
+    }
   } catch {
     return null
   }
@@ -108,6 +155,20 @@ export function parseMoneyDocument(raw: string): MoneyDocument | null {
 
 export function moneyHasData(doc: MoneyDocument): boolean {
   return doc.categories.length > 0 || doc.entries.length > 0 || doc.debts.length > 0 || doc.loans.length > 0
+}
+
+function mergeColumnLayout(base: ColumnLayout, local: ColumnLayout, remote: ColumnLayout): ColumnLayout {
+  return {
+    budget: mergeScalar(base.budget, local.budget, remote.budget),
+    history: mergeScalar(base.history, local.history, remote.history),
+  }
+}
+
+function mergeScalar(base: number, local: number, remote: number): number {
+  if (local === remote) return local
+  if (local === base) return remote
+  if (remote === base) return local
+  return local
 }
 
 function mergeById<T extends { id: string }>(base: T[], local: T[], remote: T[]): T[] {
