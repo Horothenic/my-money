@@ -48,6 +48,7 @@ import {
   formatEntryDay,
   formatMoney,
   formatMonthDay,
+  formatMonthDayYear,
   formatMonthPrefix,
   formatMonthYear,
   formatToolbarDate,
@@ -1428,7 +1429,7 @@ function PartyPane({
                           </span>
                           <span className="party-sub">
                             {[
-                              party.started ? `Started ${formatMonthDay(party.started)}` : null,
+                              party.started ? `Started ${formatMonthDayYear(party.started)}` : null,
                               paymentCount === 0
                                 ? "No payments yet"
                                 : `${paymentCount} ${paymentCount === 1 ? "payment" : "payments"}`,
@@ -2091,7 +2092,7 @@ function PartySettings({
           : pending?.type === "started"
             ? {
                 title: "Change start date?",
-                detail: `Set ${pending.party.name} as started ${formatMonthDay(pending.value)}.`,
+                detail: `Set ${pending.party.name} as started ${formatMonthDayYear(pending.value)}.`,
                 confirmLabel: "Change",
               }
             : pending?.type === "color"
@@ -2159,7 +2160,7 @@ function PartySettings({
                 aria-label={`${party.name} start date`}
                 onClick={() => setDateEdit(party)}
               >
-                {formatMonthDay(party.started || today)}
+                {formatMonthDayYear(party.started || today)}
               </button>
               <button
                 type="button"
@@ -2276,7 +2277,7 @@ function SwipePaymentRow({
       >
         <div>
           <span className="party-pay-note">{payment.note || "Payment"}</span>
-          <span className="party-pay-when">{formatMonthDay(payment.date)}</span>
+          <span className="party-pay-when">{formatMonthDayYear(payment.date)}</span>
         </div>
         <span className="party-pay-amt">−{formatMoney(payment.amount)}</span>
       </div>
@@ -2824,7 +2825,7 @@ function PartySheet({
           <label className="field-label">
             Started
             <button type="button" className="date-btn" onClick={() => setDateOpen(true)}>
-              {formatMonthDay(started)}
+              {formatMonthDayYear(started)}
             </button>
           </label>
           <div className="color-row">
