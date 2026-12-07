@@ -441,6 +441,9 @@ button.marker-btn {
 }
 
 .category-card .cat {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
   min-width: 0;
   font-size: 15px;
   font-weight: 650;
@@ -514,6 +517,43 @@ button.marker-btn {
   background: var(--bg);
   color: var(--text);
   flex: none;
+}
+
+.category-card.temp {
+  border-style: dashed;
+  border-color: color-mix(in srgb, #db61a2 40%, var(--line));
+  background: color-mix(in srgb, #db61a2 8%, var(--raised));
+}
+
+.category-card.temp:hover {
+  border-color: color-mix(in srgb, #db61a2 55%, var(--muted));
+}
+
+.category-card.temp.over {
+  border-style: dashed;
+}
+
+.temp-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #db61a2 45%, var(--line));
+  color: #f0b4d8;
+  background: color-mix(in srgb, #db61a2 16%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.temp-badge.inline {
+  margin-left: 8px;
+}
+
+.picker-card h2 .temp-badge {
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .budget-board {
@@ -1129,20 +1169,20 @@ button.marker-btn {
 
 .category-settings-row {
   display: grid;
-  grid-template-columns: auto 1fr 0.7fr auto;
-  gap: 6px;
+  grid-template-columns: auto minmax(0, 1fr) minmax(72px, 88px) auto;
+  gap: 8px;
   align-items: center;
   padding: 8px 10px;
 }
 
 .party-settings-row {
-  grid-template-columns: auto 1fr 0.55fr 0.85fr auto;
+  grid-template-columns: auto minmax(0, 1fr) minmax(64px, 0.55fr) minmax(88px, 0.85fr) auto;
 }
 
 .settings-add {
   display: grid;
-  grid-template-columns: auto 1fr 0.7fr auto;
-  gap: 6px;
+  grid-template-columns: auto minmax(0, 1fr) minmax(72px, 88px) auto;
+  gap: 8px;
   align-items: center;
 }
 
@@ -1627,17 +1667,24 @@ button.marker-btn {
     grid-template-columns: auto 1fr;
   }
   .category-settings-row {
-    grid-template-columns: auto 1fr;
-    grid-template-areas:
-      "swatch name"
-      "limit remove";
+    grid-template-columns: auto minmax(0, 1fr) minmax(64px, 76px) auto;
+    gap: 6px;
   }
-  .category-settings-row .swatch-btn { grid-area: swatch; }
-  .category-settings-row .cat-input { grid-area: name; }
-  .category-settings-row .limit-input { grid-area: limit; }
-  .category-settings-row .remove-btn { grid-area: remove; justify-self: stretch; }
+  .category-settings-row .remove-btn {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    font-size: 0;
+    line-height: 0;
+  }
+  .category-settings-row .remove-btn::before {
+    content: "×";
+    font-size: 20px;
+    line-height: 1;
+    font-weight: 500;
+  }
   .party-settings-row {
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       "swatch name"
       "limit started"
@@ -1646,15 +1693,9 @@ button.marker-btn {
   .party-settings-row .started-input { grid-area: started; }
   .party-settings-row .remove-btn { grid-area: remove; }
   .settings-add {
-    grid-template-columns: auto 1fr auto;
-    grid-template-areas:
-      "swatch name name"
-      "limit limit add";
+    grid-template-columns: auto minmax(0, 1fr) minmax(64px, 76px) auto;
+    gap: 6px;
   }
-  .settings-add .swatch-btn { grid-area: swatch; }
-  .settings-add input:nth-of-type(1) { grid-area: name; }
-  .settings-add input:nth-of-type(2) { grid-area: limit; }
-  .settings-add .menu-btn { grid-area: add; }
   .app[data-pane="budget"] .pane-side .fab {
     display: none;
   }

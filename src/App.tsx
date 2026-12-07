@@ -53,6 +53,7 @@ import {
   newId,
   applyPartyPayment,
   removePartyPayment,
+  monthlyCategories,
   nextCategoryColor,
   nextPartyColor,
   sortPartiesByStarted,
@@ -61,6 +62,8 @@ import {
   parseMoneyInput,
   sidePanes,
   spentByCategory,
+  spentInCategories,
+  temporaryCategories,
   totalLimit,
   totalPartyAmount,
   totalSpent,
@@ -689,6 +692,16 @@ export function App() {
             ])
             setSpendCategoryId(null)
           }}
+          onArchive={
+            spendCategory.temporary
+              ? () => {
+                  setCategories((current) =>
+                    current.map((item) => (item.id === spendCategory.id ? { ...item, archived: true } : item)),
+                  )
+                  setSpendCategoryId(null)
+                }
+              : undefined
+          }
         />
       )}
 
@@ -739,6 +752,11 @@ export function App() {
           onRemove={(id) => {
             setCategories((current) => current.filter((item) => item.id !== id))
             setEntries((current) => current.filter((item) => item.categoryId !== id))
+          }}
+          onArchive={(id) => {
+            setCategories((current) =>
+              current.map((item) => (item.id === id ? { ...item, archived: true } : item)),
+            )
           }}
           onClose={() => setBudgetSettingsOpen(false)}
         />
@@ -802,6 +820,25 @@ export function App() {
   )
 }
 
+function categoryBarPct(used: number, limit: number): { withinPct: number; overPct: number; over: boolean; overAmount: number } {
+  const hasLimit = limit > 0
+  const over = hasLimit && used > limit
+  const overAmount = over ? used - limit : 0
+  const withinPct = over
+    ? Math.max(8, Math.round((limit / used) * 100))
+    : hasLimit
+      ? Math.min(100, Math.round((used / limit) * 100))
+      : 0
+  const overPct = over ? Math.max(0, 100 - withinPct) : 0
+  return { withinPct, overPct, over, overAmount }
+}
+
+function categoryAmountLabel(used: number, limit: number, over: boolean, overAmount: number): string {
+  if (limit <= 0) return formatMoney(used)
+  if (over) return `${formatMoney(used)} / ${formatMoney(limit)} · ${formatMoney(overAmount)} over`
+  return `${formatMoney(used)} / ${formatMoney(limit)}`
+}
+
 function BudgetPane({
   monthLabel,
   categories,
@@ -817,8 +854,10 @@ function BudgetPane({
   onOpenSettings: () => void
   onPickCategory: (id: string) => void
 }) {
-  const spent = totalSpent(entries)
-  const limit = totalLimit(categories)
+  const monthly = monthlyCategories(categories)
+  const temps = temporaryCategories(categories)
+  const spent = spentInCategories(entries, monthly)
+  const limit = totalLimit(monthly)
 
   return (
     <section className="pane pane-budget">
@@ -838,45 +877,36 @@ function BudgetPane({
           </div>
         </div>
 
-        <MonthDash categories={categories} entries={entries} spent={spent} limit={limit} />
+        <MonthDash categories={monthly} entries={entries} spent={spent} limit={limit} />
 
         <p className="lede">Tap a category to log what you spent.</p>
 
-        {categories.length === 0 ? (
+        {monthly.length === 0 && temps.length === 0 ? (
           <div className="empty">
             <p>No categories yet.</p>
             <p className="hint">Open Budget settings to add a few.</p>
           </div>
         ) : (
           <ul className="category-list">
-            {categories.map((category) => {
+            {[...monthly, ...temps].map((category) => {
               const used = spentByCategory(entries, category.id)
-              const hasLimit = category.limit > 0
-              const over = hasLimit && used > category.limit
-              const overAmount = over ? used - category.limit : 0
-              const withinPct = over
-                ? Math.max(8, Math.round((category.limit / used) * 100))
-                : hasLimit
-                  ? Math.min(100, Math.round((used / category.limit) * 100))
-                  : 0
-              const overPct = over ? Math.max(0, 100 - withinPct) : 0
-              const amountLabel = !hasLimit
-                ? formatMoney(used)
-                : over
-                  ? `${formatMoney(used)} / ${formatMoney(category.limit)} · ${formatMoney(overAmount)} over`
-                  : `${formatMoney(used)} / ${formatMoney(category.limit)}`
+              const { withinPct, overPct, over, overAmount } = categoryBarPct(used, category.limit)
+              const amountLabel = categoryAmountLabel(used, category.limit, over, overAmount)
               return (
                 <li key={category.id}>
                   <button
                     type="button"
-                    className={`category-card${over ? " over" : ""}`}
+                    className={`category-card${category.temporary ? " temp" : ""}${over ? " over" : ""}`}
                     style={{ "--cat": category.color } as CSSProperties}
                     onClick={() => onPickCategory(category.id)}
                   >
                     <span className="marker" style={{ background: category.color }} aria-hidden="true" />
                     <span className="category-body">
                       <span className="category-main">
-                        <span className="cat">{category.name}</span>
+                        <span className="cat">
+                          {category.name}
+                          {category.temporary ? <span className="temp-badge inline">Temp</span> : null}
+                        </span>
                         <span className={`amt${over ? " over" : ""}`}>{amountLabel}</span>
                       </span>
                       <span className={`bar${over ? " over" : ""}`} aria-hidden="true">
@@ -1172,8 +1202,14 @@ function EntriesRegister({
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [todayOnly, setTodayOnly] = useState(false)
   const [editing, setEditing] = useState<Entry | null>(null)
-  const byId = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories])
-  const monthEntries = useMemo(() => entriesInMonth(entries), [entries])
+  // Temporary spending stays out of This month so the register matches the monthly chart.
+  const monthly = useMemo(() => categories.filter((category) => !category.temporary), [categories])
+  const monthlyIds = useMemo(() => new Set(monthly.map((category) => category.id)), [monthly])
+  const byId = useMemo(() => new Map(monthly.map((category) => [category.id, category])), [monthly])
+  const monthEntries = useMemo(
+    () => entriesInMonth(entries).filter((entry) => monthlyIds.has(entry.categoryId)),
+    [entries, monthlyIds],
+  )
   const visible = useMemo(
     () => filterEntries(monthEntries, { categoryId, todayOnly, today }),
     [monthEntries, categoryId, todayOnly],
@@ -1226,7 +1262,7 @@ function EntriesRegister({
           >
             All
           </button>
-          {categories.map((category) => (
+          {monthly.map((category) => (
             <button
               key={category.id}
               type="button"
@@ -1281,7 +1317,7 @@ function EntriesRegister({
       {editingLive && (
         <EditEntrySheet
           entry={editingLive}
-          categories={categories}
+          categories={monthly}
           onClose={() => setEditing(null)}
           onSave={(next) => {
             onUpdate(next)
@@ -1297,39 +1333,137 @@ function EntriesRegister({
   )
 }
 
+function CategorySettingsList({
+  categories,
+  limitLabel,
+  emptyLabel,
+  actionLabel,
+  onChange,
+  onAction,
+  onEditColor,
+}: {
+  categories: Category[]
+  limitLabel: string
+  emptyLabel: string
+  actionLabel: string
+  onChange: (categories: Category[]) => void
+  onAction: (category: Category) => void
+  onEditColor: (category: Category) => void
+}) {
+  if (categories.length === 0) {
+    return (
+      <div className="settings-card">
+        <div className="settings-row">
+          <span className="opt-sub">{emptyLabel}</span>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="settings-card">
+      {categories.map((category) => (
+        <div className="settings-row category-settings-row" key={category.id}>
+          <button
+            type="button"
+            className="swatch-btn"
+            style={{ background: category.color }}
+            aria-label={`${category.name} color`}
+            onClick={() => onEditColor(category)}
+          />
+          <input
+            className="cat-input"
+            value={category.name}
+            aria-label="Category name"
+            onChange={(event) =>
+              onChange(categories.map((item) => (item.id === category.id ? { ...item, name: event.target.value } : item)))
+            }
+          />
+          <input
+            className="limit-input"
+            inputMode="decimal"
+            placeholder={limitLabel}
+            value={category.limit ? (category.limit / 100).toString() : ""}
+            aria-label={`${category.name} ${limitLabel.toLowerCase()}`}
+            onChange={(event) => {
+              const parsed = parseMoneyInput(event.target.value)
+              onChange(categories.map((item) => (item.id === category.id ? { ...item, limit: parsed ?? 0 } : item)))
+            }}
+          />
+          <button
+            type="button"
+            className="remove-btn"
+            aria-label={`${actionLabel} ${category.name}`}
+            onClick={() => onAction(category)}
+          >
+            {actionLabel}
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function BudgetSettings({
   categories,
   entries,
   onChange,
   onRemove,
+  onArchive,
   onClose,
 }: {
   categories: Category[]
   entries: Entry[]
   onChange: (categories: Category[]) => void
   onRemove: (id: string) => void
+  onArchive: (id: string) => void
   onClose: () => void
 }) {
+  const monthly = monthlyCategories(categories)
+  const temps = temporaryCategories(categories)
   const [draftName, setDraftName] = useState("")
   const [draftLimit, setDraftLimit] = useState("")
   const [draftColor, setDraftColor] = useState(() => nextCategoryColor(categories))
-  const [colorEdit, setColorEdit] = useState<{ id: string | "draft"; label: string; value: string } | null>(null)
+  const [tempName, setTempName] = useState("")
+  const [tempGoal, setTempGoal] = useState("")
+  const [tempColor, setTempColor] = useState(() => nextCategoryColor(categories))
+  const [colorEdit, setColorEdit] = useState<{ id: string | "draft" | "temp-draft"; label: string; value: string } | null>(null)
   const [pendingRemove, setPendingRemove] = useState<Category | null>(null)
+  const [pendingArchive, setPendingArchive] = useState<Category | null>(null)
+
+  function patchActive(slice: Category[], temporary: boolean) {
+    const hidden = categories.filter((item) => item.temporary !== temporary || item.archived)
+    onChange(temporary ? [...hidden, ...slice] : [...slice, ...hidden])
+  }
 
   function addCategory(event: FormEvent) {
     event.preventDefault()
     const name = draftName.trim()
     if (!name) return
     const parsed = parseMoneyInput(draftLimit)
-    const next = [...categories, { id: newId(), name, limit: parsed ?? 0, color: draftColor }]
+    const next = [...categories, { id: newId(), name, limit: parsed ?? 0, color: draftColor, temporary: false, archived: false }]
     onChange(next)
     setDraftName("")
     setDraftLimit("")
     setDraftColor(nextCategoryColor(next))
   }
 
+  function addTemporary(event: FormEvent) {
+    event.preventDefault()
+    const name = tempName.trim()
+    if (!name) return
+    const parsed = parseMoneyInput(tempGoal)
+    const next = [...categories, { id: newId(), name, limit: parsed ?? 0, color: tempColor, temporary: true, archived: false }]
+    onChange(next)
+    setTempName("")
+    setTempGoal("")
+    setTempColor(nextCategoryColor(next))
+  }
+
   const pendingEntryCount = pendingRemove
     ? entries.filter((entry) => entry.categoryId === pendingRemove.id).length
+    : 0
+  const pendingArchiveCount = pendingArchive
+    ? entries.filter((entry) => entry.categoryId === pendingArchive.id).length
     : 0
 
   return (
@@ -1342,51 +1476,15 @@ function BudgetSettings({
       </header>
       <div className="settings-body">
         <p className="settings-label">Categories</p>
-        <div className="settings-card">
-          {categories.length === 0 && (
-            <div className="settings-row">
-              <span className="opt-sub">No categories yet</span>
-            </div>
-          )}
-          {categories.map((category) => (
-            <div className="settings-row category-settings-row" key={category.id}>
-              <button
-                type="button"
-                className="swatch-btn"
-                style={{ background: category.color }}
-                aria-label={`${category.name} color`}
-                onClick={() => setColorEdit({ id: category.id, label: `${category.name} color`, value: category.color })}
-              />
-              <input
-                className="cat-input"
-                value={category.name}
-                aria-label="Category name"
-                onChange={(event) =>
-                  onChange(categories.map((item) => (item.id === category.id ? { ...item, name: event.target.value } : item)))
-                }
-              />
-              <input
-                className="limit-input"
-                inputMode="decimal"
-                placeholder="Limit"
-                value={category.limit ? (category.limit / 100).toString() : ""}
-                aria-label={`${category.name} monthly limit`}
-                onChange={(event) => {
-                  const parsed = parseMoneyInput(event.target.value)
-                  onChange(categories.map((item) => (item.id === category.id ? { ...item, limit: parsed ?? 0 } : item)))
-                }}
-              />
-              <button
-                type="button"
-                className="remove-btn"
-                aria-label={`Remove ${category.name}`}
-                onClick={() => setPendingRemove(category)}
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-        </div>
+        <CategorySettingsList
+          categories={monthly}
+          limitLabel="Limit"
+          emptyLabel="No categories yet"
+          actionLabel="Remove"
+          onChange={(slice) => patchActive(slice, false)}
+          onAction={setPendingRemove}
+          onEditColor={(category) => setColorEdit({ id: category.id, label: `${category.name} color`, value: category.color })}
+        />
 
         <p className="settings-label">Add category</p>
         <form className="settings-add" onSubmit={addCategory}>
@@ -1414,6 +1512,44 @@ function BudgetSettings({
             Add
           </button>
         </form>
+
+        <p className="settings-label">Temporary</p>
+        <CategorySettingsList
+          categories={temps}
+          limitLabel="Goal"
+          emptyLabel="No temporary categories yet"
+          actionLabel="Archive"
+          onChange={(slice) => patchActive(slice, true)}
+          onAction={setPendingArchive}
+          onEditColor={(category) => setColorEdit({ id: category.id, label: `${category.name} color`, value: category.color })}
+        />
+
+        <p className="settings-label">Add temporary</p>
+        <form className="settings-add" onSubmit={addTemporary}>
+          <button
+            type="button"
+            className="swatch-btn"
+            style={{ background: tempColor }}
+            aria-label="New temporary color"
+            onClick={() => setColorEdit({ id: "temp-draft", label: "Temporary color", value: tempColor })}
+          />
+          <input
+            value={tempName}
+            onChange={(event) => setTempName(event.target.value)}
+            placeholder="Navidad"
+            aria-label="New temporary name"
+          />
+          <input
+            value={tempGoal}
+            onChange={(event) => setTempGoal(event.target.value)}
+            inputMode="decimal"
+            placeholder="Goal"
+            aria-label="Event goal"
+          />
+          <button type="submit" className="menu-btn on" disabled={!tempName.trim()}>
+            Add
+          </button>
+        </form>
       </div>
 
       {colorEdit && (
@@ -1423,6 +1559,7 @@ function BudgetSettings({
           onClose={() => setColorEdit(null)}
           onSave={(hex) => {
             if (colorEdit.id === "draft") setDraftColor(hex)
+            else if (colorEdit.id === "temp-draft") setTempColor(hex)
             else onChange(categories.map((item) => (item.id === colorEdit.id ? { ...item, color: hex } : item)))
             setColorEdit(null)
           }}
@@ -1442,6 +1579,23 @@ function BudgetSettings({
           onConfirm={() => {
             onRemove(pendingRemove.id)
             setPendingRemove(null)
+          }}
+        />
+      )}
+
+      {pendingArchive && (
+        <ConfirmDialog
+          title="Archive this temporary category?"
+          detail={
+            pendingArchiveCount > 0
+              ? `${pendingArchive.name} leaves Budget. Its ${pendingArchiveCount} ${pendingArchiveCount === 1 ? "entry stays" : "entries stay"} for later history.`
+              : `${pendingArchive.name} leaves Budget. You can bring the spending back in a later history view.`
+          }
+          confirmLabel="Archive"
+          onCancel={() => setPendingArchive(null)}
+          onConfirm={() => {
+            onArchive(pendingArchive.id)
+            setPendingArchive(null)
           }}
         />
       )}
@@ -2002,13 +2156,16 @@ function SpendSheet({
   category,
   onClose,
   onSave,
+  onArchive,
 }: {
   category: Category
   onClose: () => void
   onSave: (amount: number, note: string) => void
+  onArchive?: () => void
 }) {
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
+  const [confirmArchive, setConfirmArchive] = useState(false)
   const amountRef = useRef<HTMLInputElement>(null)
   const parsed = useMemo(() => parseMoneyInput(amount), [amount])
   const popup = usePopupExit(onClose)
@@ -2024,11 +2181,15 @@ function SpendSheet({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
       event.stopImmediatePropagation()
+      if (confirmArchive) {
+        setConfirmArchive(false)
+        return
+      }
       popup.finish()
     }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
-  }, [popup.finish])
+  }, [popup.finish, confirmArchive])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -2037,44 +2198,64 @@ function SpendSheet({
   }
 
   return (
-    <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
-      <form
-        className={popup.leaving ? "picker-card leaving" : "picker-card"}
-        onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={submit}
-      >
-        <h2>{category.name}</h2>
-        <p className="sheet-note">How much did you spend?</p>
-        <label className="field-label">
-          Amount
-          <input
-            ref={amountRef}
-            className="popup-field"
-            inputMode="decimal"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            placeholder="0.00"
-          />
-        </label>
-        <label className="field-label">
-          Note
-          <textarea
-            className="popup-field popup-note"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder="Optional"
-            rows={3}
-          />
-        </label>
-        <div className="picker-actions">
-          <span />
-          <div className="picker-actions-right">
-            <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
-            <button type="submit" className="save-btn" disabled={parsed == null || parsed <= 0}>Save</button>
+    <>
+      <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+        <form
+          className={popup.leaving ? "picker-card leaving" : "picker-card"}
+          onMouseDown={(event) => event.stopPropagation()}
+          onSubmit={submit}
+        >
+          <h2>
+            {category.name}
+            {category.temporary ? <span className="temp-badge inline">Temp</span> : null}
+          </h2>
+          <p className="sheet-note">{category.temporary ? "How much for this event?" : "How much did you spend?"}</p>
+          <label className="field-label">
+            Amount
+            <input
+              ref={amountRef}
+              className="popup-field"
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              placeholder="0.00"
+            />
+          </label>
+          <label className="field-label">
+            Note
+            <textarea
+              className="popup-field popup-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="Optional"
+              rows={3}
+            />
+          </label>
+          <div className="picker-actions">
+            {onArchive ? (
+              <button type="button" className="text-danger" onClick={() => setConfirmArchive(true)}>
+                Archive
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="picker-actions-right">
+              <button type="button" className="menu-btn" onClick={popup.finish}>Cancel</button>
+              <button type="submit" className="save-btn" disabled={parsed == null || parsed <= 0}>Save</button>
+            </div>
           </div>
-        </div>
-      </form>
-    </div>
+        </form>
+      </div>
+      {confirmArchive && onArchive && (
+        <ConfirmDialog
+          title="Archive this temporary category?"
+          detail={`${category.name} leaves Budget. Its spending stays for later history.`}
+          confirmLabel="Archive"
+          onCancel={() => setConfirmArchive(false)}
+          onConfirm={onArchive}
+        />
+      )}
+    </>
   )
 }
 
