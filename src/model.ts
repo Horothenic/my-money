@@ -4,10 +4,14 @@ export type SidePane = "debts" | "loans"
 export type Category = {
   id: string
   name: string
-  /** Monthly budget limit in minor units (cents). 0 means no limit set. */
+  /** Monthly budget limit (or event goal for temporary) in minor units (cents). 0 means no limit set. */
   limit: number
   /** Stable accent used in the pie and category cards. */
   color: string
+  /** Event-style category shown with a Temp badge; kept out of monthly charts. */
+  temporary: boolean
+  /** Hidden from Budget after the event ends; spending is kept for later history. */
+  archived: boolean
 }
 
 export const CATEGORY_COLORS = [
@@ -67,7 +71,17 @@ export function withCategoryColor(category: Partial<Category> & Pick<Category, "
     name: category.name,
     limit: typeof category.limit === "number" && Number.isFinite(category.limit) ? Math.max(0, category.limit) : 0,
     color,
+    temporary: category.temporary === true,
+    archived: category.archived === true,
   }
+}
+
+export function monthlyCategories(categories: Category[]): Category[] {
+  return categories.filter((category) => !category.temporary && !category.archived)
+}
+
+export function temporaryCategories(categories: Category[]): Category[] {
+  return categories.filter((category) => category.temporary && !category.archived)
 }
 
 export type Entry = {
@@ -161,6 +175,11 @@ export function spentByCategory(entries: Entry[], categoryId: string): number {
   return entries.reduce((sum, entry) => (entry.categoryId === categoryId ? sum + entry.amount : sum), 0)
 }
 
+export function spentInCategories(entries: Entry[], categories: Category[]): number {
+  const ids = new Set(categories.map((category) => category.id))
+  return entries.reduce((sum, entry) => (ids.has(entry.categoryId) ? sum + entry.amount : sum), 0)
+}
+
 export function totalSpent(entries: Entry[]): number {
   return entries.reduce((sum, entry) => sum + entry.amount, 0)
 }
@@ -249,7 +268,16 @@ export function removePartyPayment(party: Party, paymentId: string): Party {
 }
 
 export function nextPartyColor(parties: Party[]): string {
-  return nextCategoryColor(parties.map((party) => ({ id: party.id, name: party.name, limit: 0, color: party.color })))
+  return nextCategoryColor(
+    parties.map((party) => ({
+      id: party.id,
+      name: party.name,
+      limit: 0,
+      color: party.color,
+      temporary: false,
+      archived: false,
+    })),
+  )
 }
 
 export function formatEntryDay(iso: string): string {
