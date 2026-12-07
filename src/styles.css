@@ -215,16 +215,19 @@ button { font: inherit; color: inherit; }
 .pane-budget {
   width: var(--budget-width, 480px);
   min-width: 280px;
-  max-width: calc(100% - 560px);
   flex: none;
 }
 
-.pane-side { flex: 1; min-width: 260px; }
-
 .pane-history {
   display: flex;
-  flex: 1.15;
+  width: var(--history-width, 420px);
   min-width: 280px;
+  flex: none;
+}
+
+.pane-side {
+  flex: 1;
+  min-width: 260px;
 }
 
 .history-year-nav {
@@ -1848,7 +1851,9 @@ button.marker-btn {
   }
   .pane-history,
   .pane-side {
+    width: auto;
     min-width: 0;
+    flex: 1;
   }
   .app[data-pane="budget"] .pane-side,
   .app[data-pane="budget"] .pane-history,

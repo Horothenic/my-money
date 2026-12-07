@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from "react"
-import { emptyMoneyDocument, moneyDocumentFromState, moneyHasData, serializeMoney, type MoneyDocument } from "./document"
+import {
+  clampColumnWidth,
+  emptyMoneyDocument,
+  moneyDocumentFromState,
+  moneyHasData,
+  normalizeColumnLayout,
+  serializeMoney,
+  type ColumnLayout,
+  type MoneyDocument,
+} from "./document"
 import {
   claimDriveSessionFromUrl,
   clearDriveToken,
@@ -26,6 +35,7 @@ import {
   loadDriveBase,
   loadDriveFile,
   loadEntries,
+  loadLayout,
   loadLoans,
   loadSource,
   saveCategories,
@@ -34,6 +44,7 @@ import {
   saveDriveFile,
   saveDriveSynced,
   saveEntries,
+  saveLayout,
   saveLoans,
   saveSource,
   type SourceId,
@@ -87,8 +98,8 @@ import { rememberTheme, storedTheme, type ThemeName } from "./theme"
 
 const PANE_KEY = "my-money-pane"
 const SIDE_KEY = "my-money-side"
-const WIDTH_KEY = "my-money-budget-width"
 const REFRESH_EVERY_MS = 15_000
+const SIDE_MIN = 260
 const today = isoDate(new Date())
 const toolbarDate = formatToolbarDate(new Date())
 const monthLabel = formatMonthYear(new Date())
@@ -116,25 +127,6 @@ function storedSide(): SidePane {
   return "loans"
 }
 
-function storedBudgetWidth(): number {
-  try {
-    const raw = localStorage.getItem(WIDTH_KEY)
-    const value = Number(raw)
-    if (raw && Number.isFinite(value)) return Math.round(Math.min(Math.max(value, 280), 1600))
-  } catch {
-    /* Storage can be blocked in a private window. */
-  }
-  return 480
-}
-
-function rememberBudgetWidth(width: number) {
-  try {
-    localStorage.setItem(WIDTH_KEY, String(width))
-  } catch {
-    /* Storage can be blocked in a private window. */
-  }
-}
-
 export function App() {
   const [pane, setPane] = useState<Pane>(storedPane)
   const [historyBackTick, setHistoryBackTick] = useState(0)
@@ -159,8 +151,8 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false)
   const refreshingRef = useRef(false)
   const [spendCategoryId, setSpendCategoryId] = useState<string | null>(null)
-  const [budgetWidth, setBudgetWidth] = useState(storedBudgetWidth)
-  const [dragging, setDragging] = useState(false)
+  const [layout, setLayout] = useState<ColumnLayout>(loadLayout)
+  const [dragging, setDragging] = useState<"budget" | "history" | null>(null)
   const columnsRef = useRef<HTMLDivElement>(null)
   const sourceRef = useRef(source)
   const driveFileRef = useRef<StoredDriveFile | null>(loadDriveFile())
@@ -173,12 +165,24 @@ export function App() {
   const updatedAtRef = useRef("")
   const pullFromDriveRef = useRef<(options?: { manual?: boolean; retrySignIn?: boolean }) => Promise<void>>(async () => undefined)
 
+  function uiDocument(updatedAt = updatedAtRef.current): MoneyDocument {
+    return moneyDocumentFromState({
+      categories,
+      entries,
+      debts,
+      loans,
+      layout,
+      updatedAt,
+    })
+  }
+
   function currentDocument(): MoneyDocument {
     return moneyDocumentFromState({
       categories: loadCategories(),
       entries: loadEntries(),
       debts: loadDebts(),
       loans: loadLoans(),
+      layout: loadLayout(),
       updatedAt: updatedAtRef.current,
     })
   }
@@ -234,6 +238,10 @@ export function App() {
     saveLoans(loans)
   }, [loans])
 
+  useEffect(() => {
+    saveLayout(layout)
+  }, [layout])
+
   function applyDocument(doc: MoneyDocument) {
     skipNextUpload.current = true
     updatedAtRef.current = doc.updatedAt ?? ""
@@ -241,6 +249,7 @@ export function App() {
     setEntries(doc.entries)
     setDebts(doc.debts)
     setLoans(doc.loans)
+    setLayout(normalizeColumnLayout(doc.layout))
   }
 
   function applyDriveSync(sync: DriveSync, browserDoc: MoneyDocument) {
@@ -389,7 +398,7 @@ export function App() {
           }
           return
         }
-        const doc = moneyDocumentFromState({ categories, entries, debts, loans, updatedAt: updatedAtRef.current })
+        const doc = uiDocument()
         try {
           const committed = await commitDriveMoney(token, link, doc, driveBaseRef.current)
           if (saveGen.current !== gen || sourceRef.current !== "drive") return
@@ -411,7 +420,7 @@ export function App() {
       })()
     }, 700)
     return () => window.clearTimeout(timer)
-  }, [categories, entries, debts, loans, source])
+  }, [categories, entries, debts, loans, layout, source])
 
   async function connectDrive() {
     if (!driveConfigured()) {
@@ -425,7 +434,7 @@ export function App() {
     try {
       const token = await requestDriveToken("select_account")
       if (connectGen.current !== gen) return
-      const localDoc = moneyDocumentFromState({ categories, entries, debts, loans, updatedAt: updatedAtRef.current })
+      const localDoc = uiDocument()
       if (moneyHasData(localDoc)) {
         // Ask before uploading or wiping whatever is already in this browser.
         setConnectingDrive(false)
@@ -491,7 +500,7 @@ export function App() {
     try {
       const token = await driveTokenForSave()
       if (!token) throw new Error("auth")
-      const doc = moneyDocumentFromState({ categories, entries, debts, loans, updatedAt: updatedAtRef.current })
+      const doc = uiDocument()
       const committed = await commitDriveMoney(token, link, doc, driveBaseRef.current)
       saveGen.current += 1
       driveBaseRef.current = committed.base
@@ -538,26 +547,48 @@ export function App() {
     setPaymentPartyId(null)
   }
 
-  function startResize(event: ReactPointerEvent<HTMLDivElement>) {
+  function startResize(which: "budget" | "history", event: ReactPointerEvent<HTMLDivElement>) {
     const columns = columnsRef.current
     if (!columns) return
     event.preventDefault()
     const originX = event.clientX
-    const originWidth = columns.querySelector(".pane-budget")?.getBoundingClientRect().width ?? budgetWidth
-    let next = originWidth
-    setDragging(true)
+    const origin = { ...layout }
+    let next = origin
+    setDragging(which)
     document.body.style.cursor = "col-resize"
     document.body.style.userSelect = "none"
     const move = (ev: PointerEvent) => {
       const total = columns.getBoundingClientRect().width
-      next = Math.round(Math.min(Math.max(originWidth + ev.clientX - originX, 280), total - 280))
-      setBudgetWidth(next)
+      const delta = ev.clientX - originX
+      const maxBudget = Math.max(280, total - origin.history - SIDE_MIN)
+      const maxHistory = Math.max(280, total - origin.budget - SIDE_MIN)
+      if (which === "budget") {
+        next = normalizeColumnLayout({
+          budget: clampColumnWidth(origin.budget + delta, Math.min(maxBudget, 1600)),
+          history: origin.history,
+        })
+        next = {
+          ...next,
+          budget: Math.min(next.budget, maxBudget),
+        }
+      } else {
+        next = normalizeColumnLayout({
+          budget: origin.budget,
+          history: clampColumnWidth(origin.history + delta, Math.min(maxHistory, 1600)),
+        })
+        next = {
+          ...next,
+          history: Math.min(next.history, maxHistory),
+        }
+      }
+      setLayout(next)
     }
     const stop = () => {
-      setDragging(false)
+      setDragging(null)
       document.body.style.cursor = ""
       document.body.style.userSelect = ""
-      rememberBudgetWidth(next)
+      setLayout(next)
+      saveLayout(next)
       document.removeEventListener("pointermove", move)
       document.removeEventListener("pointerup", stop)
     }
@@ -620,7 +651,16 @@ export function App() {
         ))}
       </div>
 
-      <div className="columns" ref={columnsRef} style={{ "--budget-width": `${budgetWidth}px` } as CSSProperties}>
+      <div
+        className="columns"
+        ref={columnsRef}
+        style={
+          {
+            "--budget-width": `${layout.budget}px`,
+            "--history-width": `${layout.history}px`,
+          } as CSSProperties
+        }
+      >
         <BudgetPane
           monthLabel={monthLabel}
           categories={categories}
@@ -636,14 +676,22 @@ export function App() {
           onPickCategory={(id) => setSpendCategoryId(id)}
         />
 
-        <HistoryPane categories={categories} entries={entries} backTick={historyBackTick} />
-
         <div
-          className={dragging ? "splitter dragging" : "splitter"}
+          className={dragging === "budget" ? "splitter dragging" : "splitter"}
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize Budget"
-          onPointerDown={startResize}
+          onPointerDown={(event) => startResize("budget", event)}
+        />
+
+        <HistoryPane categories={categories} entries={entries} backTick={historyBackTick} />
+
+        <div
+          className={dragging === "history" ? "splitter dragging" : "splitter"}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize History"
+          onPointerDown={(event) => startResize("history", event)}
         />
 
         <section className="pane pane-side">
@@ -819,7 +867,7 @@ export function App() {
           onUseLocal={() =>
             void finishDriveConnect(
               driveConnectChoice.token,
-              moneyDocumentFromState({ categories, entries, debts, loans, updatedAt: updatedAtRef.current }),
+              uiDocument(),
               driveConnectChoice.gen,
             )
           }

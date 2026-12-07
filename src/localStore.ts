@@ -1,4 +1,10 @@
-import { moneyDocumentFromState, type MoneyDocument } from "./document"
+import {
+  defaultColumnLayout,
+  moneyDocumentFromState,
+  normalizeColumnLayout,
+  type ColumnLayout,
+  type MoneyDocument,
+} from "./document"
 import {
   isoDate,
   withCategoryColor,
@@ -12,6 +18,8 @@ const CATEGORIES_KEY = "my-money-categories"
 const ENTRIES_KEY = "my-money-entries"
 const DEBTS_KEY = "my-money-debts"
 const LOANS_KEY = "my-money-loans"
+const LAYOUT_KEY = "my-money-layout"
+const LEGACY_BUDGET_WIDTH_KEY = "my-money-budget-width"
 const SOURCE_KEY = "my-money-source"
 const DRIVE_FILE_KEY = "my-money-drive-file"
 const DRIVE_BASE_KEY = "my-money-drive-base"
@@ -282,11 +290,38 @@ export function saveDriveBase(base: string | null) {
   }
 }
 
+export function loadLayout(): ColumnLayout {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY)
+    if (raw) return normalizeColumnLayout(JSON.parse(raw) as Partial<ColumnLayout>)
+    const legacy = localStorage.getItem(LEGACY_BUDGET_WIDTH_KEY)
+    if (legacy) {
+      const budget = Number(legacy)
+      if (Number.isFinite(budget)) {
+        return normalizeColumnLayout({ budget, history: defaultColumnLayout.history })
+      }
+    }
+  } catch {
+    /* Storage can be blocked in a private window. */
+  }
+  return { ...defaultColumnLayout }
+}
+
+export function saveLayout(layout: ColumnLayout) {
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(normalizeColumnLayout(layout)))
+    localStorage.removeItem(LEGACY_BUDGET_WIDTH_KEY)
+  } catch {
+    /* Storage can be blocked in a private window. */
+  }
+}
+
 export function saveDriveSynced(doc: MoneyDocument, file: StoredDriveFile, base: string) {
   saveCategories(doc.categories)
   saveEntries(doc.entries)
   saveDebts(doc.debts)
   saveLoans(doc.loans)
+  saveLayout(doc.layout)
   saveSource("drive")
   saveDriveFile(file)
   saveDriveBase(base)
@@ -297,6 +332,7 @@ export function applyMoneyDocument(doc: MoneyDocument) {
   saveEntries(doc.entries)
   saveDebts(doc.debts)
   saveLoans(doc.loans)
+  saveLayout(doc.layout)
 }
 
 export function currentMoneyDocument(
@@ -304,6 +340,7 @@ export function currentMoneyDocument(
   entries: Entry[],
   debts: Party[],
   loans: Party[],
+  layout: ColumnLayout = loadLayout(),
 ): MoneyDocument {
-  return moneyDocumentFromState({ categories, entries, debts, loans })
+  return moneyDocumentFromState({ categories, entries, debts, loans, layout })
 }
