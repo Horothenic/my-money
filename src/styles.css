@@ -181,6 +181,7 @@ button { font: inherit; color: inherit; }
 }
 
 .phone-segment { display: none; }
+.main-segment { display: flex; }
 
 .seg {
   flex: 1;
@@ -212,21 +213,37 @@ button { font: inherit; color: inherit; }
   position: relative;
 }
 
-.pane-budget {
-  width: var(--budget-width, 480px);
+/* Wide / landscape: Budget+History | Debts+Loans */
+.pane-main {
+  width: var(--budget-width, 520px);
   min-width: 280px;
   flex: none;
+}
+
+.main-segment {
+  margin: 12px 16px 0;
+  flex: none;
+}
+
+.pane-budget,
+.pane-history {
+  flex: 1;
+  min-width: 0;
+  width: auto;
   container-type: inline-size;
+}
+
+.pane-budget {
   container-name: budget-pane;
 }
 
 .pane-history {
-  display: flex;
-  width: var(--history-width, 420px);
-  min-width: 280px;
-  flex: none;
-  container-type: inline-size;
   container-name: history-pane;
+}
+
+.app[data-main="budget"] .pane-history,
+.app[data-main="history"] .pane-budget {
+  display: none;
 }
 
 .pane-side {
@@ -477,6 +494,14 @@ button { font: inherit; color: inherit; }
   left: 3px;
   width: 3px;
   background: var(--accent);
+}
+
+.side-segment,
+.main-segment.segment {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--raised);
 }
 
 .side-segment {
@@ -1891,34 +1916,33 @@ button.marker-btn {
   color: var(--text);
 }
 
-/* Phone portrait, or short landscape where three columns won't fit. */
-@media (max-width: 760px), (max-height: 500px) {
+/* Phone portrait: single pane via top tabs. */
+@media (max-width: 760px) {
   .vdiv, .toolbar-date.long { display: none; }
   .toolbar-date.short { display: inline; }
   .phone-segment { display: flex; }
-  .side-segment, .splitter { display: none; }
-  .pane-budget {
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    flex: 1;
-  }
+  .main-segment, .side-segment, .splitter { display: none; }
+  .pane-main,
+  .pane-budget,
   .pane-history,
   .pane-side {
     width: auto;
     min-width: 0;
+    max-width: none;
     flex: 1;
   }
   .app[data-pane="budget"] .pane-side,
   .app[data-pane="budget"] .pane-history,
   .app[data-pane="history"] .pane-budget,
   .app[data-pane="history"] .pane-side,
-  .app[data-pane="history"] .splitter,
-  .app[data-pane="debts"] .pane-budget,
-  .app[data-pane="debts"] .pane-history,
-  .app[data-pane="loans"] .pane-budget,
-  .app[data-pane="loans"] .pane-history { display: none; }
+  .app[data-pane="debts"] .pane-main,
+  .app[data-pane="loans"] .pane-main { display: none; }
   .app[data-pane="history"] .pane-history { display: flex; }
+  /* Debts/Loans on phone: show side only, not the main wrapper chrome. */
+  .app[data-pane="debts"] .pane-side,
+  .app[data-pane="loans"] .pane-side {
+    display: flex;
+  }
   .phone-segment .seg { font-size: 13px; }
   .phone-only-title { display: block; }
   .pane-toolbar h1,
