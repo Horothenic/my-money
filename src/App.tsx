@@ -852,7 +852,6 @@ function HistoryPane({
     wasActive.current = active
   }, [active])
 
-  const monthly = useMemo(() => categories.filter((category) => !category.temporary), [categories])
   const temps = useMemo(() => categories.filter((category) => category.temporary), [categories])
   const yearEntries = useMemo(
     () => entries.filter((entry) => entry.date.startsWith(year)),
@@ -871,7 +870,6 @@ function HistoryPane({
     return prefixes.map((prefix) => {
       const monthEntries = yearEntries.filter((entry) => entry.date.startsWith(prefix))
       const spent = totalSpent(monthEntries)
-      const normal = totalSpent(entriesForCategories(monthEntries, monthly))
       const temp = totalSpent(entriesForCategories(monthEntries, temps))
       const scale = Math.max(spent, monthlyBudget, 1)
       const segments = categories
@@ -889,16 +887,14 @@ function HistoryPane({
       return {
         prefix,
         spent,
-        normal,
         temp,
         budget: monthlyBudget,
         over: monthlyBudget > 0 && spent > monthlyBudget,
-        overAmount: monthlyBudget > 0 && spent > monthlyBudget ? spent - monthlyBudget : 0,
         remainingPct: monthlyBudget > spent ? Math.round(((monthlyBudget - spent) / scale) * 1000) / 10 : 0,
         segments,
       }
     })
-  }, [year, yearEntries, monthly, temps, monthlyBudget, categories])
+  }, [year, yearEntries, temps, monthlyBudget, categories])
 
   const yearIndex = years.indexOf(year)
   const canPrev = yearIndex >= 0 && yearIndex < years.length - 1
@@ -1001,11 +997,7 @@ function HistoryPane({
                     <span className="history-month-top">
                       <span className="history-month-label">
                         <strong>{shortMonthLabel(row.prefix)}</strong>
-                        <span className="soft">
-                          {formatMoney(row.normal)}
-                          {row.temp > 0 ? ` · Temp ${formatMoney(row.temp)}` : ""}
-                          {row.over ? ` · ${formatMoney(row.overAmount)} over` : ""}
-                        </span>
+                        {row.temp > 0 ? <span className="soft">Temp {formatMoney(row.temp)}</span> : null}
                       </span>
                       <span className="amt">
                         {row.budget > 0 ? (
