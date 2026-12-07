@@ -137,6 +137,7 @@ function rememberBudgetWidth(width: number) {
 
 export function App() {
   const [pane, setPane] = useState<Pane>(storedPane)
+  const [historyBackTick, setHistoryBackTick] = useState(0)
   const [side, setSide] = useState<SidePane>(storedSide)
   const [theme, setTheme] = useState<ThemeName>(storedTheme)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -520,6 +521,7 @@ export function App() {
   }
 
   function choosePane(next: Pane) {
+    if (next === "history") setHistoryBackTick((tick) => tick + 1)
     setPane(next)
     setBudgetSettingsOpen(false)
     setEntriesOpen(false)
@@ -634,7 +636,7 @@ export function App() {
           onPickCategory={(id) => setSpendCategoryId(id)}
         />
 
-        <HistoryPane categories={categories} entries={entries} active={pane === "history"} />
+        <HistoryPane categories={categories} entries={entries} backTick={historyBackTick} />
 
         <div
           className={dragging ? "splitter dragging" : "splitter"}
@@ -830,17 +832,16 @@ export function App() {
 function HistoryPane({
   categories,
   entries,
-  active,
+  backTick,
 }: {
   categories: Category[]
   entries: Entry[]
-  active: boolean
+  backTick: number
 }) {
   const years = useMemo(() => yearsWithEntries(entries), [entries])
   const fallbackYear = String(new Date().getFullYear())
   const [year, setYear] = useState(() => years[0] ?? fallbackYear)
   const [openMonth, setOpenMonth] = useState<string | null>(null)
-  const wasActive = useRef(active)
 
   useEffect(() => {
     if (years.length === 0) return
@@ -848,9 +849,9 @@ function HistoryPane({
   }, [years, year])
 
   useEffect(() => {
-    if (active && !wasActive.current) setOpenMonth(null)
-    wasActive.current = active
-  }, [active])
+    if (backTick === 0) return
+    setOpenMonth(null)
+  }, [backTick])
 
   const temps = useMemo(() => categories.filter((category) => category.temporary), [categories])
   const yearEntries = useMemo(
