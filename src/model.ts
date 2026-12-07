@@ -152,6 +152,12 @@ export function formatMonthDay(iso: string): string {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
+/** Month + day + year, for loans/debts that may span calendar years. */
+export function formatMonthDayYear(iso: string): string {
+  const date = new Date(`${iso}T12:00:00`)
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+}
+
 export function formatMonthYear(date: Date): string {
   return date.toLocaleDateString("en-US", { month: "long", year: "numeric" })
 }
