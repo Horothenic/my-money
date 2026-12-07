@@ -59,6 +59,7 @@ import {
   formatEntryDay,
   formatMoney,
   formatMonthDay,
+  formatMonthDayYear,
   formatMonthPrefix,
   formatMonthYear,
   formatToolbarDate,
@@ -1466,7 +1467,7 @@ function PartyPane({
                           </span>
                           <span className="party-sub">
                             {[
-                              party.started ? `Started ${formatMonthDay(party.started)}` : null,
+                              party.started ? `Started ${formatMonthDayYear(party.started)}` : null,
                               paymentCount === 0
                                 ? "No payments yet"
                                 : `${paymentCount} ${paymentCount === 1 ? "payment" : "payments"}`,
@@ -1762,6 +1763,16 @@ function CategorySettingsList({
   onAction: (category: Category) => void
   onEditColor: (category: Category) => void
 }) {
+  function moveCategory(id: string, direction: -1 | 1) {
+    const index = categories.findIndex((category) => category.id === id)
+    const nextIndex = index + direction
+    if (index < 0 || nextIndex < 0 || nextIndex >= categories.length) return
+    const next = [...categories]
+    const [item] = next.splice(index, 1)
+    next.splice(nextIndex, 0, item)
+    onChange(next)
+  }
+
   if (categories.length === 0) {
     return (
       <div className="settings-card">
@@ -1773,8 +1784,28 @@ function CategorySettingsList({
   }
   return (
     <div className="settings-card">
-      {categories.map((category) => (
+      {categories.map((category, index) => (
         <div className="settings-row category-settings-row" key={category.id}>
+          <div className="reorder-btns">
+            <button
+              type="button"
+              className="reorder-btn"
+              aria-label={`Move ${category.name} up`}
+              disabled={index === 0}
+              onClick={() => moveCategory(category.id, -1)}
+            >
+              ▴
+            </button>
+            <button
+              type="button"
+              className="reorder-btn"
+              aria-label={`Move ${category.name} down`}
+              disabled={index === categories.length - 1}
+              onClick={() => moveCategory(category.id, 1)}
+            >
+              ▾
+            </button>
+          </div>
           <button
             type="button"
             className="swatch-btn"
@@ -2129,7 +2160,7 @@ function PartySettings({
           : pending?.type === "started"
             ? {
                 title: "Change start date?",
-                detail: `Set ${pending.party.name} as started ${formatMonthDay(pending.value)}.`,
+                detail: `Set ${pending.party.name} as started ${formatMonthDayYear(pending.value)}.`,
                 confirmLabel: "Change",
               }
             : pending?.type === "color"
@@ -2197,7 +2228,7 @@ function PartySettings({
                 aria-label={`${party.name} start date`}
                 onClick={() => setDateEdit(party)}
               >
-                {formatMonthDay(party.started || today)}
+                {formatMonthDayYear(party.started || today)}
               </button>
               <button
                 type="button"
@@ -2314,7 +2345,7 @@ function SwipePaymentRow({
       >
         <div>
           <span className="party-pay-note">{payment.note || "Payment"}</span>
-          <span className="party-pay-when">{formatMonthDay(payment.date)}</span>
+          <span className="party-pay-when">{formatMonthDayYear(payment.date)}</span>
         </div>
         <span className="party-pay-amt">−{formatMoney(payment.amount)}</span>
       </div>
@@ -2862,7 +2893,7 @@ function PartySheet({
           <label className="field-label">
             Started
             <button type="button" className="date-btn" onClick={() => setDateOpen(true)}>
-              {formatMonthDay(started)}
+              {formatMonthDayYear(started)}
             </button>
           </label>
           <div className="color-row">
