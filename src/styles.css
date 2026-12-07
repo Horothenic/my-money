@@ -237,36 +237,168 @@ button { font: inherit; color: inherit; }
   display: flex;
 }
 
-.history-scope {
+.history-year-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-year {
+  min-width: 4.5rem;
+  text-align: center;
+  font-size: 16px;
+}
+
+.history-year-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
   margin: 0 0 14px;
 }
 
-.history-months {
-  margin-bottom: 14px;
+.history-year-stats.compact {
+  margin-top: 12px;
 }
 
-.category-card.history-row {
-  cursor: default;
-  box-shadow: none;
-}
-
-.category-card.history-row:hover {
-  border-color: var(--line);
-}
-
-.category-card.history-row:active {
-  transform: none;
+.history-stat {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--raised);
 }
 
-.category-card.history-row.temp:hover {
-  border-color: color-mix(in srgb, #db61a2 40%, var(--line));
+.history-stat span {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 3px;
+}
+
+.history-stat strong {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-month-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-month-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-month-row:hover {
+  border-color: var(--muted);
+}
+
+.history-month-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.history-month-label strong {
+  font-size: 15px;
+}
+
+.history-month-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex: none;
+  min-width: 88px;
+}
+
+.history-month-right .amt {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.history-month-right .amt.over {
+  color: var(--danger);
+}
+
+.history-month-bar {
+  width: 88px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg);
+  overflow: hidden;
+  display: flex;
+}
+
+.history-month-bar .bar-fill {
+  display: block;
+  height: 100%;
+}
+
+.history-month-bar .bar-fill.normal {
+  background: #57ab5a;
+}
+
+.history-month-bar .bar-fill.temp {
+  background: #db61a2;
+}
+
+.history-months {
+  margin: 12px 0 14px;
+}
+
+.text-link {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.text-link:hover {
+  color: var(--text);
+}
+
+.entry-row.static {
+  cursor: default;
+}
+
+.entry-row.static:hover {
+  background: transparent;
 }
 
 .temp-badge.archived {
   border-color: color-mix(in srgb, var(--muted) 55%, var(--line));
   color: var(--muted);
   background: color-mix(in srgb, var(--muted) 12%, transparent);
+}
+
+.history-year-nav .icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .splitter {

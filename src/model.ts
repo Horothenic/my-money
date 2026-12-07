@@ -1,6 +1,5 @@
 export type Pane = "budget" | "history" | "debts" | "loans"
 export type SidePane = "debts" | "loans"
-export type HistoryScope = "all" | "monthly" | "temporary"
 
 export type Category = {
   id: string
@@ -127,12 +126,6 @@ export const paneLabel: Record<Pane, string> = {
 
 export const panes: Pane[] = ["budget", "history", "debts", "loans"]
 export const sidePanes: SidePane[] = ["debts", "loans"]
-export const historyScopes: HistoryScope[] = ["all", "monthly", "temporary"]
-export const historyScopeLabel: Record<HistoryScope, string> = {
-  all: "All",
-  monthly: "Monthly",
-  temporary: "Temporary",
-}
 
 export function newId(): string {
   return crypto.randomUUID()
@@ -178,10 +171,29 @@ export function monthsWithEntries(entries: Entry[]): string[] {
   return [...months].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
 }
 
-export function categoriesForHistoryScope(categories: Category[], scope: HistoryScope): Category[] {
-  if (scope === "monthly") return categories.filter((category) => !category.temporary)
-  if (scope === "temporary") return categories.filter((category) => category.temporary)
-  return categories
+/** Calendar years that have spending, newest first (`YYYY`). */
+export function yearsWithEntries(entries: Entry[]): string[] {
+  const years = new Set<string>()
+  for (const entry of entries) {
+    if (entry.date.length >= 4) years.add(entry.date.slice(0, 4))
+  }
+  return [...years].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+}
+
+/** All twelve `YYYY-MM` prefixes for a calendar year. */
+export function monthsInYear(year: string): string[] {
+  return Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, "0")}`)
+}
+
+export function shortMonthLabel(prefix: string): string {
+  const [year, month] = prefix.split("-").map(Number)
+  if (!year || !month) return prefix
+  return new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short" })
+}
+
+export function entriesForCategories(entries: Entry[], categories: Category[]): Entry[] {
+  const ids = new Set(categories.map((category) => category.id))
+  return entries.filter((entry) => ids.has(entry.categoryId))
 }
 
 export function formatMoney(cents: number): string {
