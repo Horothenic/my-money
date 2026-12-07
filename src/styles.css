@@ -284,8 +284,13 @@ button { font: inherit; color: inherit; }
   font-variant-numeric: tabular-nums;
 }
 
-.history-stat strong.over {
+.cmp-actual.over {
   color: var(--danger);
+}
+
+.cmp-budget,
+.cmp-sep {
+  color: var(--text);
 }
 
 .history-month-list {
@@ -343,7 +348,7 @@ button { font: inherit; color: inherit; }
   text-align: right;
 }
 
-.history-month-row .amt.over {
+.history-month-row .amt .cmp-actual.over {
   color: var(--danger);
 }
 

@@ -949,18 +949,36 @@ function HistoryPane({
         <div className="history-year-stats duo">
           <div className="history-stat">
             <span>Year</span>
-            <strong className={yearBudget > 0 && yearSpent > yearBudget ? "over" : undefined}>
-              {yearBudget > 0 ? `${formatMoney(yearSpent)} / ${formatMoney(yearBudget)}` : formatMoney(yearSpent)}
+            <strong>
+              {yearBudget > 0 ? (
+                <>
+                  <span className={yearSpent > yearBudget ? "cmp-actual over" : "cmp-actual"}>{formatMoney(yearSpent)}</span>
+                  <span className="cmp-sep"> / </span>
+                  <span className="cmp-budget">{formatMoney(yearBudget)}</span>
+                </>
+              ) : (
+                formatMoney(yearSpent)
+              )}
             </strong>
           </div>
           <div className="history-stat">
             <span>Monthly avg</span>
-            <strong className={monthlyBudget > 0 && realMonthlyAvg > monthlyBudget ? "over" : undefined}>
-              {monthsWithSpend > 0
-                ? monthlyBudget > 0
-                  ? `${formatMoney(realMonthlyAvg)} / ${formatMoney(monthlyBudget)}`
-                  : formatMoney(realMonthlyAvg)
-                : "—"}
+            <strong>
+              {monthsWithSpend > 0 ? (
+                monthlyBudget > 0 ? (
+                  <>
+                    <span className={realMonthlyAvg > monthlyBudget ? "cmp-actual over" : "cmp-actual"}>
+                      {formatMoney(realMonthlyAvg)}
+                    </span>
+                    <span className="cmp-sep"> / </span>
+                    <span className="cmp-budget">{formatMoney(monthlyBudget)}</span>
+                  </>
+                ) : (
+                  formatMoney(realMonthlyAvg)
+                )
+              ) : (
+                "—"
+              )}
             </strong>
           </div>
         </div>
@@ -989,8 +1007,16 @@ function HistoryPane({
                           {row.over ? ` · ${formatMoney(row.overAmount)} over` : ""}
                         </span>
                       </span>
-                      <span className={row.over ? "amt over" : "amt"}>
-                        {row.budget > 0 ? `${formatMoney(row.spent)} / ${formatMoney(row.budget)}` : formatMoney(row.spent)}
+                      <span className="amt">
+                        {row.budget > 0 ? (
+                          <>
+                            <span className={row.over ? "cmp-actual over" : "cmp-actual"}>{formatMoney(row.spent)}</span>
+                            <span className="cmp-sep"> / </span>
+                            <span className="cmp-budget">{formatMoney(row.budget)}</span>
+                          </>
+                        ) : (
+                          formatMoney(row.spent)
+                        )}
                       </span>
                     </span>
                     <span className="history-month-bar" aria-hidden="true">
