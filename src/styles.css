@@ -302,7 +302,7 @@ button { font: inherit; color: inherit; }
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .history-month-row {
@@ -310,8 +310,8 @@ button { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
-  padding: 14px;
+  gap: 6px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--raised);
@@ -326,26 +326,32 @@ button { font: inherit; color: inherit; }
 
 .history-month-top {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .history-month-label {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 0;
   min-width: 0;
 }
 
 .history-month-label strong {
-  font-size: 16px;
+  font-size: 15px;
+}
+
+.history-month-label .soft {
+  font-size: 12px;
 }
 
 .history-month-row .amt {
   flex: none;
   font-variant-numeric: tabular-nums;
-  font-size: 14px;
+  font-size: 13px;
   color: var(--text);
   font-weight: 650;
   text-align: right;
@@ -357,7 +363,7 @@ button { font: inherit; color: inherit; }
 
 .history-month-bar {
   width: 100%;
-  height: 14px;
+  height: 10px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--bg) 72%, var(--line));
   overflow: hidden;
