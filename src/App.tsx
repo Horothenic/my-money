@@ -152,7 +152,7 @@ export function App() {
   const refreshingRef = useRef(false)
   const [spendCategoryId, setSpendCategoryId] = useState<string | null>(null)
   const [layout, setLayout] = useState<ColumnLayout>(loadLayout)
-  const [dragging, setDragging] = useState<"budget" | "history" | null>(null)
+  const [dragging, setDragging] = useState(false)
   const columnsRef = useRef<HTMLDivElement>(null)
   const sourceRef = useRef(source)
   const driveFileRef = useRef<StoredDriveFile | null>(loadDriveFile())
@@ -547,44 +547,25 @@ export function App() {
     setPaymentPartyId(null)
   }
 
-  function startResize(which: "budget" | "history", event: ReactPointerEvent<HTMLDivElement>) {
+  function startResize(event: ReactPointerEvent<HTMLDivElement>) {
     const columns = columnsRef.current
     if (!columns) return
     event.preventDefault()
     const originX = event.clientX
-    const origin = { ...layout }
-    let next = origin
-    setDragging(which)
+    const originBudget = layout.budget
+    let next = layout
+    setDragging(true)
     document.body.style.cursor = "col-resize"
     document.body.style.userSelect = "none"
     const move = (ev: PointerEvent) => {
       const total = columns.getBoundingClientRect().width
-      const delta = ev.clientX - originX
-      const maxBudget = Math.max(280, total - origin.history - SIDE_MIN)
-      const maxHistory = Math.max(280, total - origin.budget - SIDE_MIN)
-      if (which === "budget") {
-        next = normalizeColumnLayout({
-          budget: clampColumnWidth(origin.budget + delta, Math.min(maxBudget, 1600)),
-          history: origin.history,
-        })
-        next = {
-          ...next,
-          budget: Math.min(next.budget, maxBudget),
-        }
-      } else {
-        next = normalizeColumnLayout({
-          budget: origin.budget,
-          history: clampColumnWidth(origin.history + delta, Math.min(maxHistory, 1600)),
-        })
-        next = {
-          ...next,
-          history: Math.min(next.history, maxHistory),
-        }
-      }
+      const maxMain = Math.max(280, total - SIDE_MIN)
+      const budget = Math.min(maxMain, clampColumnWidth(originBudget + ev.clientX - originX, Math.min(maxMain, 1600)))
+      next = normalizeColumnLayout({ budget, history: layout.history })
       setLayout(next)
     }
     const stop = () => {
-      setDragging(null)
+      setDragging(false)
       document.body.style.cursor = ""
       document.body.style.userSelect = ""
       setLayout(next)
@@ -600,9 +581,10 @@ export function App() {
   const sideParties = side === "debts" ? debts : loans
   const setSideParties = side === "debts" ? setDebts : setLoans
   const paymentParty = sideParties.find((party) => party.id === paymentPartyId) ?? null
+  const mainPane: "budget" | "history" = pane === "history" ? "history" : "budget"
 
   return (
-    <div className="app" data-pane={pane}>
+    <div className="app" data-pane={pane} data-main={mainPane}>
       <header className="toolbar">
         <Logo />
         <span className="name">My Money</span>
@@ -654,44 +636,52 @@ export function App() {
       <div
         className="columns"
         ref={columnsRef}
-        style={
-          {
-            "--budget-width": `${layout.budget}px`,
-            "--history-width": `${layout.history}px`,
-          } as CSSProperties
-        }
+        style={{ "--budget-width": `${layout.budget}px` } as CSSProperties}
       >
-        <BudgetPane
-          monthLabel={monthLabel}
-          categories={categories}
-          entries={entries}
-          onOpenEntries={() => {
-            setBudgetSettingsOpen(false)
-            setEntriesOpen(true)
-          }}
-          onOpenSettings={() => {
-            setEntriesOpen(false)
-            setBudgetSettingsOpen(true)
-          }}
-          onPickCategory={(id) => setSpendCategoryId(id)}
-        />
+        <div className="pane pane-main">
+          <div className="segment main-segment" role="tablist" aria-label="Budget and history">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mainPane === "budget"}
+              className={mainPane === "budget" ? "seg on" : "seg"}
+              onClick={() => choosePane("budget")}
+            >
+              Budget
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mainPane === "history"}
+              className={mainPane === "history" ? "seg on" : "seg"}
+              onClick={() => choosePane("history")}
+            >
+              History
+            </button>
+          </div>
+          <BudgetPane
+            monthLabel={monthLabel}
+            categories={categories}
+            entries={entries}
+            onOpenEntries={() => {
+              setBudgetSettingsOpen(false)
+              setEntriesOpen(true)
+            }}
+            onOpenSettings={() => {
+              setEntriesOpen(false)
+              setBudgetSettingsOpen(true)
+            }}
+            onPickCategory={(id) => setSpendCategoryId(id)}
+          />
+          <HistoryPane categories={categories} entries={entries} backTick={historyBackTick} />
+        </div>
 
         <div
-          className={dragging === "budget" ? "splitter dragging" : "splitter"}
+          className={dragging ? "splitter dragging" : "splitter"}
           role="separator"
           aria-orientation="vertical"
-          aria-label="Resize Budget"
-          onPointerDown={(event) => startResize("budget", event)}
-        />
-
-        <HistoryPane categories={categories} entries={entries} backTick={historyBackTick} />
-
-        <div
-          className={dragging === "history" ? "splitter dragging" : "splitter"}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize History"
-          onPointerDown={(event) => startResize("history", event)}
+          aria-label="Resize columns"
+          onPointerDown={startResize}
         />
 
         <section className="pane pane-side">
