@@ -863,15 +863,24 @@ function HistoryPane({
   const yearBudget = monthlyBudget * 12
   const monthRows = useMemo(() => {
     const prefixes = monthsInYear(year)
-    const peak = Math.max(
-      1,
-      ...prefixes.map((prefix) => totalSpent(yearEntries.filter((entry) => entry.date.startsWith(prefix)))),
-    )
     return prefixes.map((prefix) => {
       const monthEntries = yearEntries.filter((entry) => entry.date.startsWith(prefix))
       const spent = totalSpent(monthEntries)
       const normal = totalSpent(entriesForCategories(monthEntries, monthly))
       const temp = totalSpent(entriesForCategories(monthEntries, temps))
+      const scale = Math.max(spent, monthlyBudget, 1)
+      const segments = categories
+        .map((category) => {
+          const value = spentByCategory(monthEntries, category.id)
+          return {
+            id: category.id,
+            color: category.color,
+            value,
+            pct: Math.round((value / scale) * 1000) / 10,
+          }
+        })
+        .filter((segment) => segment.value > 0)
+        .sort((a, b) => b.value - a.value)
       return {
         prefix,
         spent,
@@ -879,11 +888,12 @@ function HistoryPane({
         temp,
         budget: monthlyBudget,
         over: monthlyBudget > 0 && spent > monthlyBudget,
-        pct: Math.round((spent / peak) * 100),
-        normalPct: spent > 0 ? Math.round((normal / spent) * 100) : 0,
+        overAmount: monthlyBudget > 0 && spent > monthlyBudget ? spent - monthlyBudget : 0,
+        remainingPct: monthlyBudget > spent ? Math.round(((monthlyBudget - spent) / scale) * 1000) / 10 : 0,
+        segments,
       }
     })
-  }, [year, yearEntries, monthly, temps, monthlyBudget])
+  }, [year, yearEntries, monthly, temps, monthlyBudget, categories])
 
   const yearIndex = years.indexOf(year)
   const canPrev = yearIndex >= 0 && yearIndex < years.length - 1
@@ -931,14 +941,12 @@ function HistoryPane({
           </div>
         </div>
 
-        <div className="history-year-stats">
+        <div className="history-year-stats duo">
           <div className="history-stat">
             <span>Year</span>
-            <strong>{formatMoney(yearSpent)}</strong>
-          </div>
-          <div className="history-stat">
-            <span>Budget</span>
-            <strong>{monthlyBudget > 0 ? formatMoney(yearBudget) : "—"}</strong>
+            <strong className={yearBudget > 0 && yearSpent > yearBudget ? "over" : undefined}>
+              {yearBudget > 0 ? `${formatMoney(yearSpent)} / ${formatMoney(yearBudget)}` : formatMoney(yearSpent)}
+            </strong>
           </div>
           <div className="history-stat">
             <span>Monthly</span>
@@ -961,20 +969,28 @@ function HistoryPane({
               .map((row) => (
                 <li key={row.prefix}>
                   <button type="button" className="history-month-row" onClick={() => setOpenMonth(row.prefix)}>
-                    <span className="history-month-label">
-                      <strong>{shortMonthLabel(row.prefix)}</strong>
-                      <span className="soft">
-                        {formatMoney(row.normal)}
-                        {row.temp > 0 ? ` · Temp ${formatMoney(row.temp)}` : ""}
-                        {row.budget > 0 ? ` · Budget ${formatMoney(row.budget)}` : ""}
+                    <span className="history-month-top">
+                      <span className="history-month-label">
+                        <strong>{shortMonthLabel(row.prefix)}</strong>
+                        <span className="soft">
+                          {formatMoney(row.normal)}
+                          {row.temp > 0 ? ` · Temp ${formatMoney(row.temp)}` : ""}
+                          {row.over ? ` · ${formatMoney(row.overAmount)} over` : ""}
+                        </span>
+                      </span>
+                      <span className={row.over ? "amt over" : "amt"}>
+                        {row.budget > 0 ? `${formatMoney(row.spent)} / ${formatMoney(row.budget)}` : formatMoney(row.spent)}
                       </span>
                     </span>
-                    <span className="history-month-right">
-                      <span className={row.over ? "amt over" : "amt"}>{formatMoney(row.spent)}</span>
-                      <span className="history-month-bar" aria-hidden="true">
-                        <i className="bar-fill normal" style={{ width: `${Math.max(row.pct > 0 ? 6 : 0, Math.round((row.pct * row.normalPct) / 100))}%` }} />
-                        <i className="bar-fill temp" style={{ width: `${Math.max(0, row.pct - Math.round((row.pct * row.normalPct) / 100))}%` }} />
-                      </span>
+                    <span className="history-month-bar" aria-hidden="true">
+                      {row.segments.map((segment) => (
+                        <i
+                          key={segment.id}
+                          className="bar-fill"
+                          style={{ width: `${Math.max(segment.pct, segment.value > 0 ? 2 : 0)}%`, background: segment.color }}
+                        />
+                      ))}
+                      {row.remainingPct > 0 ? <i className="bar-remain" style={{ width: `${row.remainingPct}%` }} /> : null}
                     </span>
                   </button>
                 </li>
