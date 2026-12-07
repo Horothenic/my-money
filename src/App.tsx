@@ -861,6 +861,11 @@ function HistoryPane({
   const yearSpent = totalSpent(yearEntries)
   const monthlyBudget = totalLimit(monthlyCategories(categories))
   const yearBudget = monthlyBudget * 12
+  const monthsWithSpend = useMemo(
+    () => monthsInYear(year).filter((prefix) => yearEntries.some((entry) => entry.date.startsWith(prefix))).length,
+    [year, yearEntries],
+  )
+  const realMonthlyAvg = monthsWithSpend > 0 ? Math.round(yearSpent / monthsWithSpend) : 0
   const monthRows = useMemo(() => {
     const prefixes = monthsInYear(year)
     return prefixes.map((prefix) => {
@@ -949,8 +954,14 @@ function HistoryPane({
             </strong>
           </div>
           <div className="history-stat">
-            <span>Monthly</span>
-            <strong>{monthlyBudget > 0 ? formatMoney(monthlyBudget) : "—"}</strong>
+            <span>Monthly avg</span>
+            <strong className={monthlyBudget > 0 && realMonthlyAvg > monthlyBudget ? "over" : undefined}>
+              {monthsWithSpend > 0
+                ? monthlyBudget > 0
+                  ? `${formatMoney(realMonthlyAvg)} / ${formatMoney(monthlyBudget)}`
+                  : formatMoney(realMonthlyAvg)
+                : "—"}
+            </strong>
           </div>
         </div>
 
