@@ -101,7 +101,7 @@ function storedPane(): Pane {
   } catch {
     /* Storage can be blocked in a private window. */
   }
-  return "budget"
+  return "history"
 }
 
 function storedSide(): SidePane {
@@ -634,7 +634,7 @@ export function App() {
           onPickCategory={(id) => setSpendCategoryId(id)}
         />
 
-        <HistoryPane categories={categories} entries={entries} />
+        <HistoryPane categories={categories} entries={entries} active={pane === "history"} />
 
         <div
           className={dragging ? "splitter dragging" : "splitter"}
@@ -827,16 +827,30 @@ export function App() {
   )
 }
 
-function HistoryPane({ categories, entries }: { categories: Category[]; entries: Entry[] }) {
+function HistoryPane({
+  categories,
+  entries,
+  active,
+}: {
+  categories: Category[]
+  entries: Entry[]
+  active: boolean
+}) {
   const years = useMemo(() => yearsWithEntries(entries), [entries])
   const fallbackYear = String(new Date().getFullYear())
   const [year, setYear] = useState(() => years[0] ?? fallbackYear)
   const [openMonth, setOpenMonth] = useState<string | null>(null)
+  const wasActive = useRef(active)
 
   useEffect(() => {
     if (years.length === 0) return
     if (!years.includes(year)) setYear(years[0])
   }, [years, year])
+
+  useEffect(() => {
+    if (active && !wasActive.current) setOpenMonth(null)
+    wasActive.current = active
+  }, [active])
 
   const monthly = useMemo(() => categories.filter((category) => !category.temporary), [categories])
   const temps = useMemo(() => categories.filter((category) => category.temporary), [categories])
@@ -845,8 +859,8 @@ function HistoryPane({ categories, entries }: { categories: Category[]; entries:
     [entries, year],
   )
   const yearSpent = totalSpent(yearEntries)
-  const yearMonthly = totalSpent(entriesForCategories(yearEntries, monthly))
-  const yearTemp = totalSpent(entriesForCategories(yearEntries, temps))
+  const monthlyBudget = totalLimit(monthlyCategories(categories))
+  const yearBudget = monthlyBudget * 12
   const monthRows = useMemo(() => {
     const prefixes = monthsInYear(year)
     const peak = Math.max(
@@ -858,19 +872,18 @@ function HistoryPane({ categories, entries }: { categories: Category[]; entries:
       const spent = totalSpent(monthEntries)
       const normal = totalSpent(entriesForCategories(monthEntries, monthly))
       const temp = totalSpent(entriesForCategories(monthEntries, temps))
-      const budget = totalLimit(monthlyCategories(categories))
       return {
         prefix,
         spent,
         normal,
         temp,
-        budget,
-        over: budget > 0 && spent > budget,
+        budget: monthlyBudget,
+        over: monthlyBudget > 0 && spent > monthlyBudget,
         pct: Math.round((spent / peak) * 100),
         normalPct: spent > 0 ? Math.round((normal / spent) * 100) : 0,
       }
     })
-  }, [year, yearEntries, monthly, temps, categories])
+  }, [year, yearEntries, monthly, temps, monthlyBudget])
 
   const yearIndex = years.indexOf(year)
   const canPrev = yearIndex >= 0 && yearIndex < years.length - 1
@@ -924,16 +937,16 @@ function HistoryPane({ categories, entries }: { categories: Category[]; entries:
             <strong>{formatMoney(yearSpent)}</strong>
           </div>
           <div className="history-stat">
-            <span>Monthly</span>
-            <strong>{formatMoney(yearMonthly)}</strong>
+            <span>Budget</span>
+            <strong>{monthlyBudget > 0 ? formatMoney(yearBudget) : "—"}</strong>
           </div>
           <div className="history-stat">
-            <span>Temp</span>
-            <strong>{formatMoney(yearTemp)}</strong>
+            <span>Monthly</span>
+            <strong>{monthlyBudget > 0 ? formatMoney(monthlyBudget) : "—"}</strong>
           </div>
         </div>
 
-        <p className="lede">Tap a month to see every expense — Temps count toward the month budget.</p>
+        <p className="lede">Tap a month to see every expense. Temps only break down inside each month.</p>
 
         {yearEntries.length === 0 ? (
           <div className="empty">
