@@ -221,6 +221,54 @@ button { font: inherit; color: inherit; }
 
 .pane-side { flex: 1; }
 
+.pane-history {
+  display: none;
+  flex: 1;
+  min-width: 0;
+}
+
+.app[data-pane="history"] .pane-budget,
+.app[data-pane="history"] .pane-side,
+.app[data-pane="history"] .splitter {
+  display: none;
+}
+
+.app[data-pane="history"] .pane-history {
+  display: flex;
+}
+
+.history-scope {
+  margin: 0 0 14px;
+}
+
+.history-months {
+  margin-bottom: 14px;
+}
+
+.category-card.history-row {
+  cursor: default;
+  box-shadow: none;
+}
+
+.category-card.history-row:hover {
+  border-color: var(--line);
+}
+
+.category-card.history-row:active {
+  transform: none;
+  background: var(--raised);
+}
+
+.category-card.history-row.temp:hover {
+  border-color: color-mix(in srgb, #db61a2 40%, var(--line));
+}
+
+.temp-badge.archived {
+  border-color: color-mix(in srgb, var(--muted) 55%, var(--line));
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+}
+
 .splitter {
   width: 9px;
   flex: none;
@@ -1656,8 +1704,15 @@ button.marker-btn {
     flex: 1;
   }
   .app[data-pane="budget"] .pane-side,
+  .app[data-pane="budget"] .pane-history,
+  .app[data-pane="history"] .pane-budget,
+  .app[data-pane="history"] .pane-side,
   .app[data-pane="debts"] .pane-budget,
-  .app[data-pane="loans"] .pane-budget { display: none; }
+  .app[data-pane="debts"] .pane-history,
+  .app[data-pane="loans"] .pane-budget,
+  .app[data-pane="loans"] .pane-history { display: none; }
+  .app[data-pane="history"] .pane-history { display: flex; }
+  .phone-segment .seg { font-size: 13px; }
   .phone-only-title { display: block; }
   .pane-toolbar h1,
   .pane-intro h1,

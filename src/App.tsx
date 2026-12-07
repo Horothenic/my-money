@@ -53,7 +53,12 @@ import {
   newId,
   applyPartyPayment,
   removePartyPayment,
+  categoriesForHistoryScope,
+  formatMonthPrefix,
+  historyScopeLabel,
+  historyScopes,
   monthlyCategories,
+  monthsWithEntries,
   nextCategoryColor,
   nextPartyColor,
   sortPartiesByStarted,
@@ -67,6 +72,7 @@ import {
   totalLimit,
   totalPartyAmount,
   totalSpent,
+  type HistoryScope,
   type Category,
   type Entry,
   type Pane,
@@ -91,7 +97,7 @@ const monthLabel = formatMonthYear(new Date())
 function storedPane(): Pane {
   try {
     const value = localStorage.getItem(PANE_KEY)
-    if (value === "budget" || value === "debts" || value === "loans") return value
+    if (value === "budget" || value === "history" || value === "debts" || value === "loans") return value
     if (value === "flow") return "budget"
   } catch {
     /* Storage can be blocked in a private window. */
@@ -629,6 +635,8 @@ export function App() {
           onPickCategory={(id) => setSpendCategoryId(id)}
         />
 
+        <HistoryPane categories={categories} entries={entries} />
+
         <div
           className={dragging ? "splitter dragging" : "splitter"}
           role="separator"
@@ -817,6 +825,162 @@ export function App() {
         />
       )}
     </div>
+  )
+}
+
+function HistoryPane({ categories, entries }: { categories: Category[]; entries: Entry[] }) {
+  const months = useMemo(() => monthsWithEntries(entries), [entries])
+  const [scope, setScope] = useState<HistoryScope>("all")
+  const [month, setMonth] = useState<string | null>(() => months[0] ?? null)
+
+  useEffect(() => {
+    if (month && !months.includes(month)) setMonth(months[0] ?? null)
+    if (!month && months.length > 0) setMonth(months[0])
+  }, [months, month])
+
+  const scopedCategories = useMemo(() => categoriesForHistoryScope(categories, scope), [categories, scope])
+  const scopedIds = useMemo(() => new Set(scopedCategories.map((category) => category.id)), [scopedCategories])
+  const scopedEntries = useMemo(
+    () => entries.filter((entry) => scopedIds.has(entry.categoryId)),
+    [entries, scopedIds],
+  )
+  const periodEntries = useMemo(
+    () => (month ? scopedEntries.filter((entry) => entry.date.startsWith(month)) : scopedEntries),
+    [scopedEntries, month],
+  )
+  const spent = totalSpent(periodEntries)
+  const monthCount = useMemo(() => monthsWithEntries(scopedEntries).length, [scopedEntries])
+  const average = monthCount > 0 ? Math.round(spent / monthCount) : 0
+
+  const slices = useMemo(() => {
+    return scopedCategories
+      .map((category) => ({
+        id: category.id,
+        label: category.name,
+        value: spentByCategory(periodEntries, category.id),
+        color: category.color,
+      }))
+      .filter((slice) => slice.value > 0)
+      .sort((a, b) => b.value - a.value)
+  }, [scopedCategories, periodEntries])
+
+  const rows = useMemo(() => {
+    return scopedCategories
+      .map((category) => {
+        const used = spentByCategory(periodEntries, category.id)
+        return { category, used }
+      })
+      .filter((row) => row.used > 0)
+      .sort((a, b) => b.used - a.used)
+  }, [scopedCategories, periodEntries])
+
+  return (
+    <section className="pane pane-history">
+      <div className="pane-scroll">
+        <div className="pane-toolbar">
+          <div>
+            <p className="eyebrow">Longer view</p>
+            <h1>History</h1>
+          </div>
+        </div>
+
+        <div className="segment history-scope" role="tablist" aria-label="History scope">
+          {historyScopes.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={scope === id}
+              className={scope === id ? "seg on" : "seg"}
+              onClick={() => setScope(id)}
+            >
+              {historyScopeLabel[id]}
+            </button>
+          ))}
+        </div>
+
+        <PieDash
+          label={month ? formatMonthPrefix(month) : "All time"}
+          slices={slices}
+          stats={[
+            moneyStat("Spent", spent),
+            { label: "Months", value: String(monthCount || "—") },
+            month
+              ? { label: "Entries", value: String(periodEntries.length) }
+              : moneyStat("Avg / mo", average),
+          ]}
+        />
+
+        {months.length > 0 && (
+          <>
+            <p className="settings-label">Month</p>
+            <div className="filter-chips history-months" role="listbox" aria-label="Month">
+              <button
+                type="button"
+                className={month === null ? "filter-chip on" : "filter-chip"}
+                onClick={() => setMonth(null)}
+              >
+                All time
+              </button>
+              {months.map((prefix) => (
+                <button
+                  key={prefix}
+                  type="button"
+                  className={month === prefix ? "filter-chip on" : "filter-chip"}
+                  onClick={() => setMonth(prefix)}
+                >
+                  {formatMonthPrefix(prefix)}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        <p className="lede">
+          {scope === "temporary"
+            ? "Temporary and archived event spending."
+            : scope === "monthly"
+              ? "Regular categories only — same idea as Budget."
+              : "Everything, including temporary categories."}
+        </p>
+
+        {rows.length === 0 ? (
+          <div className="empty">
+            <p>No spending in this view yet.</p>
+            <p className="hint">Log some Budget spending, then come back.</p>
+          </div>
+        ) : (
+          <ul className="category-list">
+            {rows.map(({ category, used }) => (
+              <li key={category.id}>
+                <div
+                  className={`category-card history-row${category.temporary ? " temp" : ""}`}
+                  style={{ "--cat": category.color } as CSSProperties}
+                >
+                  <span className="marker" style={{ background: category.color }} aria-hidden="true" />
+                  <span className="category-body">
+                    <span className="category-main">
+                      <span className="cat">
+                        {category.name}
+                        {category.temporary ? <span className="temp-badge inline">Temp</span> : null}
+                        {category.archived ? <span className="temp-badge inline archived">Archived</span> : null}
+                      </span>
+                      <span className="amt">{formatMoney(used)}</span>
+                    </span>
+                    <span className="bar" aria-hidden="true">
+                      <i
+                        className="bar-fill"
+                        style={{ width: `${spent > 0 ? Math.max(6, Math.round((used / spent) * 100)) : 0}%` }}
+                      />
+                    </span>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   )
 }
 

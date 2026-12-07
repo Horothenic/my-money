@@ -1,5 +1,6 @@
-export type Pane = "budget" | "debts" | "loans"
+export type Pane = "budget" | "history" | "debts" | "loans"
 export type SidePane = "debts" | "loans"
+export type HistoryScope = "all" | "monthly" | "temporary"
 
 export type Category = {
   id: string
@@ -119,12 +120,19 @@ export type Party = {
 
 export const paneLabel: Record<Pane, string> = {
   budget: "Budget",
+  history: "History",
   debts: "Debts",
   loans: "Loans",
 }
 
-export const panes: Pane[] = ["budget", "debts", "loans"]
+export const panes: Pane[] = ["budget", "history", "debts", "loans"]
 export const sidePanes: SidePane[] = ["debts", "loans"]
+export const historyScopes: HistoryScope[] = ["all", "monthly", "temporary"]
+export const historyScopeLabel: Record<HistoryScope, string> = {
+  all: "All",
+  monthly: "Monthly",
+  temporary: "Temporary",
+}
 
 export function newId(): string {
   return crypto.randomUUID()
@@ -153,6 +161,27 @@ export function formatMonthDay(iso: string): string {
 
 export function formatMonthYear(date: Date): string {
   return date.toLocaleDateString("en-US", { month: "long", year: "numeric" })
+}
+
+export function formatMonthPrefix(prefix: string): string {
+  const [year, month] = prefix.split("-").map(Number)
+  if (!year || !month) return prefix
+  return formatMonthYear(new Date(year, month - 1, 1))
+}
+
+/** Months that have at least one entry, newest first (`YYYY-MM`). */
+export function monthsWithEntries(entries: Entry[]): string[] {
+  const months = new Set<string>()
+  for (const entry of entries) {
+    if (entry.date.length >= 7) months.add(entry.date.slice(0, 7))
+  }
+  return [...months].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+}
+
+export function categoriesForHistoryScope(categories: Category[], scope: HistoryScope): Category[] {
+  if (scope === "monthly") return categories.filter((category) => !category.temporary)
+  if (scope === "temporary") return categories.filter((category) => category.temporary)
+  return categories
 }
 
 export function formatMoney(cents: number): string {
