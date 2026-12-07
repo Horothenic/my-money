@@ -18,7 +18,7 @@ import {
   requestDriveToken,
   type DriveSync,
 } from "./drive"
-import { ArchiveIcon, CloseIcon, GearIcon, ListIcon, PlusIcon, SettingsIcon } from "./Icons"
+import { ArchiveIcon, CloseIcon, GearIcon, ListIcon, PlusIcon, RefreshIcon, SettingsIcon } from "./Icons"
 import { Logo } from "./Logo"
 import {
   loadCategories,
@@ -147,6 +147,8 @@ export function App() {
   const [driveNote, setDriveNote] = useState("")
   const [driveBanner, setDriveBanner] = useState<{ kind: "conflict" | "signin" | "error"; message: string } | null>(null)
   const [driveConnectChoice, setDriveConnectChoice] = useState<{ token: string; gen: number } | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const refreshingRef = useRef(false)
   const [spendCategoryId, setSpendCategoryId] = useState<string | null>(null)
   const [budgetWidth, setBudgetWidth] = useState(storedBudgetWidth)
   const [dragging, setDragging] = useState(false)
@@ -264,6 +266,11 @@ export function App() {
     const retrySignIn = options?.retrySignIn ?? false
     if (sourceRef.current !== "drive") return
     if (conflictRef.current && !manual) return
+    if (refreshingRef.current) return
+    if (manual) {
+      refreshingRef.current = true
+      setRefreshing(true)
+    }
     try {
       const token = await ensureDriveToken(retrySignIn)
       if (!token || sourceRef.current !== "drive") {
@@ -274,7 +281,7 @@ export function App() {
       }
       const doc = currentDocument()
       const sync = await openDriveMoney(token, doc, driveFileRef.current, driveBaseRef.current)
-      if (sourceRef.current !== "drive" || conflictRef.current) return
+      if (sourceRef.current !== "drive" || (conflictRef.current && !manual)) return
       applyDriveSync(sync, doc)
     } catch (error) {
       if (driveNeedsSignIn(error)) {
@@ -286,6 +293,11 @@ export function App() {
         }
       } else if ((manual || retrySignIn) && (currentDriveToken() || hasDriveSession())) {
         setDriveBanner({ kind: "error", message: driveErrorMessage(error, "Could not update from Google Drive.") })
+      }
+    } finally {
+      if (manual) {
+        refreshingRef.current = false
+        setRefreshing(false)
       }
     }
   }
@@ -557,6 +569,16 @@ export function App() {
         <span className="toolbar-date long">{toolbarDate}</span>
         <span className="toolbar-date short">{formatMonthDay(today)}</span>
         <div className="toolbar-actions">
+          <button
+            type="button"
+            className={["menu-btn icon-btn", refreshing ? "busy" : ""].filter(Boolean).join(" ")}
+            aria-label="Refresh"
+            aria-busy={refreshing}
+            disabled={refreshing}
+            onClick={() => void pullFromDrive({ manual: true, retrySignIn: true })}
+          >
+            <RefreshIcon />
+          </button>
           <button
             type="button"
             className="menu-btn icon-btn"
