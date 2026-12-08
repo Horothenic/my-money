@@ -55,7 +55,7 @@ type CachedToken = { value: string; expiresAt: number }
 const TOKEN_KEY = "my-money-drive-token"
 const SESSION_KEY = "my-money-drive-session"
 
-const SILENT_TIMEOUT_MS = 20_000
+const SILENT_TIMEOUT_MS = 45_000
 const SILENT_COOLDOWN_MS = 60_000
 const TOKEN_REFRESH_MS = 5 * 60_000
 
@@ -76,18 +76,25 @@ export function driveConfigured(): boolean {
   return authUrl() !== "" || googleClientId() !== ""
 }
 
-export function claimDriveSessionFromUrl() {
+/** One-time handoff from the auth redirect fallback. Never accepts a raw session id (fixation). */
+export async function claimDriveSessionFromUrl(): Promise<void> {
   try {
     const url = new URL(window.location.href)
-    const session = url.searchParams.get("drive_session")
+    const handoff = url.searchParams.get("drive_handoff")
+    const legacySession = url.searchParams.get("drive_session")
     const error = url.searchParams.get("drive_error")
-    if (!session && !error) return
-    if (session) rememberSession(session)
+    if (!handoff && !legacySession && !error) return
+    url.searchParams.delete("drive_handoff")
     url.searchParams.delete("drive_session")
     url.searchParams.delete("drive_error")
     window.history.replaceState({}, "", url.toString())
+    // Ignore legacy ?drive_session= entirely — it was forgeable and sticky.
+    if (!handoff) return
+    // Do not overwrite an existing session with a planted handoff link.
+    if (readSession()) return
+    await exchangeHandoff(handoff)
   } catch {
-    /* Ignore malformed addresses. */
+    /* Ignore malformed addresses / failed handoff. */
   }
 }
 
@@ -135,6 +142,7 @@ export async function commitDriveMoney(
 
 const SIGN_IN_ERRORS = new Set([
   "auth",
+  "need_consent",
   "popup_closed",
   "popup_closed_by_user",
   "popup_failed_to_open",
@@ -333,10 +341,44 @@ async function requestAuthWorkerToken(interactive: boolean): Promise<string> {
     }
   }
   if (!interactive) throw new Error("auth")
-  const result = await openAuthPopup(base)
+  // Prefer select_account so we do not mint a new refresh token on every login.
+  // Only force consent when Google did not return a refresh token (need_consent).
+  try {
+    return await completeAuthPopup(base, false)
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "need_consent") throw error
+    return completeAuthPopup(base, true)
+  }
+}
+
+async function completeAuthPopup(base: string, forceConsent: boolean): Promise<string> {
+  const result = await openAuthPopup(base, forceConsent)
   if (result.session) rememberSession(result.session)
   rememberToken({ value: result.accessToken, expiresAt: Date.now() + result.expiresIn * 1000 - 60_000 })
   return result.accessToken
+}
+
+async function exchangeHandoff(handoff: string): Promise<void> {
+  const base = authUrl()
+  if (!base) return
+  let response: Response
+  try {
+    response = await fetch(`${base}/auth/handoff`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handoff }),
+    })
+  } catch {
+    return
+  }
+  const data = (await response.json().catch(() => null)) as {
+    session?: string
+    access_token?: string
+    expires_in?: number
+  } | null
+  if (!response.ok || !data?.session || !data.access_token) return
+  rememberSession(data.session)
+  rememberToken({ value: data.access_token, expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000 - 60_000 })
 }
 
 async function fetchWorkerAccessToken(session: string): Promise<string> {
@@ -354,14 +396,20 @@ async function fetchWorkerAccessToken(session: string): Promise<string> {
   if (response.status === 401 || data?.error === "auth") throw new Error("auth")
   if (data?.error === "origin") throw new Error("forbidden")
   if (!response.ok || !data?.access_token) throw new Error(response.ok ? "auth" : "network")
+  rememberSession(session)
   rememberToken({ value: data.access_token, expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000 - 60_000 })
   return data.access_token
 }
 
-function openAuthPopup(base: string): Promise<{ session: string | null; accessToken: string; expiresIn: number }> {
+function openAuthPopup(
+  base: string,
+  forceConsent: boolean,
+): Promise<{ session: string | null; accessToken: string; expiresIn: number }> {
   return new Promise((resolve, reject) => {
-    const returnTo = `${window.location.origin}${window.location.pathname}${window.location.search}`
-    const popup = window.open(`${base}/auth/start?return_to=${encodeURIComponent(returnTo)}`, "my-money-auth", "popup=yes,width=480,height=720")
+    const returnTo = `${window.location.origin}${window.location.pathname}`
+    const prompt = forceConsent ? "consent" : "select_account"
+    const start = `${base}/auth/start?return_to=${encodeURIComponent(returnTo)}&prompt=${encodeURIComponent(prompt)}`
+    const popup = window.open(start, "my-money-auth", "popup=yes,width=480,height=720")
     if (!popup) {
       reject(new Error("popup_failed_to_open"))
       return
