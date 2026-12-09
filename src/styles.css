@@ -1670,6 +1670,13 @@ button.marker-btn {
   background: var(--row);
 }
 
+/* Keep swipe rows opaque so Delete never bleeds through on hover. */
+.entry-swipe .entry-row,
+.entry-swipe .entry-row:hover,
+.entry-swipe .entry-row:active {
+  background: var(--raised);
+}
+
 .entry-rows > li + li .entry-row,
 .entry-rows > li + li .entry-swipe {
   border-top: 1px solid var(--line);
