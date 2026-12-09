@@ -674,7 +674,12 @@ export function App() {
             }}
             onPickCategory={(id) => setSpendCategoryId(id)}
           />
-          <HistoryPane categories={categories} entries={entries} backTick={historyBackTick} />
+          <HistoryPane
+            categories={categories}
+            entries={entries}
+            backTick={historyBackTick}
+            onRemove={(id) => setEntries((current) => current.filter((item) => item.id !== id))}
+          />
         </div>
 
         <div
@@ -872,10 +877,12 @@ function HistoryPane({
   categories,
   entries,
   backTick,
+  onRemove,
 }: {
   categories: Category[]
   entries: Entry[]
   backTick: number
+  onRemove: (id: string) => void
 }) {
   const years = useMemo(() => yearsWithEntries(entries), [entries])
   const fallbackYear = String(new Date().getFullYear())
@@ -947,6 +954,7 @@ function HistoryPane({
         categories={categories}
         entries={entries}
         onBack={() => setOpenMonth(null)}
+        onRemove={onRemove}
       />
     )
   }
@@ -1076,13 +1084,16 @@ function HistoryMonthDetail({
   categories,
   entries,
   onBack,
+  onRemove,
 }: {
   month: string
   categories: Category[]
   entries: Entry[]
   onBack: () => void
+  onRemove: (id: string) => void
 }) {
   const [categoryId, setCategoryId] = useState<string | null>(null)
+  const [pendingRemove, setPendingRemove] = useState<Entry | null>(null)
   const monthEntries = useMemo(() => entriesInMonth(entries, month), [entries, month])
   const monthly = useMemo(() => categories.filter((category) => !category.temporary), [categories])
   const temps = useMemo(() => categories.filter((category) => category.temporary), [categories])
@@ -1114,6 +1125,7 @@ function HistoryMonthDetail({
       .filter((slice) => slice.value > 0)
       .sort((a, b) => b.value - a.value)
   }, [categories, monthEntries])
+  const pendingCategory = pendingRemove ? byId.get(pendingRemove.categoryId) : null
 
   return (
     <section className="pane pane-history">
@@ -1197,22 +1209,11 @@ function HistoryMonthDetail({
                     const category = byId.get(entry.categoryId)
                     return (
                       <li key={entry.id}>
-                        <div className="entry-row static">
-                          <span
-                            className="marker"
-                            style={{ background: category?.color ?? "#8B949E" }}
-                            aria-hidden="true"
-                          />
-                          <div className="entry-copy">
-                            <strong>
-                              {category?.name ?? "Removed category"}
-                              {category?.temporary ? <span className="temp-badge inline">Temp</span> : null}
-                              {category?.archived ? <span className="temp-badge inline archived">Archived</span> : null}
-                            </strong>
-                            {entry.note ? <span className="entry-note">{entry.note}</span> : null}
-                          </div>
-                          <span className="amt">{formatMoney(entry.amount)}</span>
-                        </div>
+                        <SwipeEntryRow
+                          entry={entry}
+                          category={category}
+                          onDelete={() => setPendingRemove(entry)}
+                        />
                       </li>
                     )
                   })}
@@ -1222,6 +1223,21 @@ function HistoryMonthDetail({
           </div>
         )}
       </div>
+
+      {pendingRemove && (
+        <ConfirmDialog
+          title="Remove this expense?"
+          detail={`${formatMoney(pendingRemove.amount)}${
+            pendingCategory ? ` · ${pendingCategory.name}` : ""
+          }${pendingRemove.note ? ` · ${pendingRemove.note}` : ""} will be removed from ${formatMonthPrefix(month)}.`}
+          confirmLabel="Remove"
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={() => {
+            onRemove(pendingRemove.id)
+            setPendingRemove(null)
+          }}
+        />
+      )}
     </section>
   )
 }
@@ -2321,15 +2337,7 @@ function PartySettings({
   )
 }
 
-function SwipePaymentRow({
-  payment,
-  disabled,
-  onDelete,
-}: {
-  payment: PartyPayment
-  disabled?: boolean
-  onDelete: () => void
-}) {
+function useSwipeReveal() {
   const [offset, setOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
   const startX = useRef(0)
@@ -2337,7 +2345,6 @@ function SwipePaymentRow({
   const opened = offset <= -72
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (disabled) return
     startX.current = event.clientX
     startOffset.current = offset
     setDragging(true)
@@ -2347,8 +2354,7 @@ function SwipePaymentRow({
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     if (!dragging) return
     const delta = event.clientX - startX.current
-    const next = Math.min(0, Math.max(-88, startOffset.current + delta))
-    setOffset(next)
+    setOffset(Math.min(0, Math.max(-88, startOffset.current + delta)))
   }
 
   function endDrag() {
@@ -2357,15 +2363,85 @@ function SwipePaymentRow({
     setOffset((current) => (current <= -48 ? -72 : 0))
   }
 
+  function close() {
+    setOffset(0)
+  }
+
+  return { offset, dragging, opened, onPointerDown, onPointerMove, endDrag, close }
+}
+
+function SwipeEntryRow({
+  entry,
+  category,
+  onDelete,
+}: {
+  entry: Entry
+  category: Category | undefined
+  onDelete: () => void
+}) {
+  const swipe = useSwipeReveal()
+
+  return (
+    <div className="entry-swipe">
+      <button
+        type="button"
+        className="entry-swipe-delete"
+        tabIndex={swipe.opened ? 0 : -1}
+        onClick={() => {
+          swipe.close()
+          onDelete()
+        }}
+      >
+        Delete
+      </button>
+      <div
+        className={`entry-row static${swipe.dragging ? " dragging" : ""}`}
+        style={{ transform: `translateX(${swipe.offset}px)` }}
+        onPointerDown={swipe.onPointerDown}
+        onPointerMove={swipe.onPointerMove}
+        onPointerUp={swipe.endDrag}
+        onPointerCancel={swipe.endDrag}
+      >
+        <span className="marker" style={{ background: category?.color ?? "#8B949E" }} aria-hidden="true" />
+        <div className="entry-copy">
+          <strong>
+            {category?.name ?? "Removed category"}
+            {category?.temporary ? <span className="temp-badge inline">Temp</span> : null}
+            {category?.archived ? <span className="temp-badge inline archived">Archived</span> : null}
+          </strong>
+          {entry.note ? <span className="entry-note">{entry.note}</span> : null}
+        </div>
+        <span className="amt">{formatMoney(entry.amount)}</span>
+      </div>
+    </div>
+  )
+}
+
+function SwipePaymentRow({
+  payment,
+  disabled,
+  onDelete,
+}: {
+  payment: PartyPayment
+  disabled?: boolean
+  onDelete: () => void
+}) {
+  const swipe = useSwipeReveal()
+
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (disabled) return
+    swipe.onPointerDown(event)
+  }
+
   return (
     <div className={`party-pay-swipe${disabled ? " locked" : ""}`}>
       {!disabled && (
         <button
           type="button"
           className="party-pay-delete"
-          tabIndex={opened ? 0 : -1}
+          tabIndex={swipe.opened ? 0 : -1}
           onClick={() => {
-            setOffset(0)
+            swipe.close()
             onDelete()
           }}
         >
@@ -2373,12 +2449,12 @@ function SwipePaymentRow({
         </button>
       )}
       <div
-        className={`party-pay-row${dragging ? " dragging" : ""}`}
-        style={{ transform: `translateX(${offset}px)` }}
+        className={`party-pay-row${swipe.dragging ? " dragging" : ""}`}
+        style={{ transform: `translateX(${swipe.offset}px)` }}
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerMove={disabled ? undefined : swipe.onPointerMove}
+        onPointerUp={disabled ? undefined : swipe.endDrag}
+        onPointerCancel={disabled ? undefined : swipe.endDrag}
       >
         <div>
           <span className="party-pay-note">{payment.note || "Payment"}</span>
