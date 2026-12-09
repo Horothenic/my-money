@@ -452,14 +452,6 @@ button { font: inherit; color: inherit; }
   color: var(--text);
 }
 
-.entry-row.static {
-  cursor: default;
-}
-
-.entry-row.static:hover {
-  background: transparent;
-}
-
 .temp-badge.archived {
   border-color: color-mix(in srgb, var(--muted) 55%, var(--line));
   color: var(--muted);
@@ -1624,6 +1616,24 @@ button.marker-btn {
   background: var(--raised);
 }
 
+.entry-swipe {
+  position: relative;
+  overflow: hidden;
+}
+
+.entry-swipe-delete {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 72px;
+  border: 0;
+  background: var(--danger);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
 .entry-row {
   width: 100%;
   display: flex;
@@ -1632,11 +1642,24 @@ button.marker-btn {
   margin: 0;
   padding: 12px 14px;
   border: 0;
-  background: transparent;
+  background: var(--raised);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  touch-action: pan-y;
+  transition: transform 0.16s ease;
+}
+
+.entry-row.static {
+  position: relative;
+  z-index: 1;
+  cursor: grab;
+}
+
+.entry-row.static.dragging {
+  transition: none;
+  cursor: grabbing;
 }
 
 .entry-row:hover {
@@ -1647,8 +1670,13 @@ button.marker-btn {
   background: var(--row);
 }
 
-.entry-rows > li + li .entry-row {
+.entry-rows > li + li .entry-row,
+.entry-rows > li + li .entry-swipe {
   border-top: 1px solid var(--line);
+}
+
+.entry-rows > li + li .entry-swipe .entry-row {
+  border-top: 0;
 }
 
 .popup-field option {
