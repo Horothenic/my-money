@@ -65,6 +65,7 @@ import {
   formatToolbarDate,
   groupEntriesByDate,
   isoDate,
+  monthPrefix,
   monthlyCategories,
   monthsInYear,
   newId,
@@ -152,6 +153,11 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false)
   const refreshingRef = useRef(false)
   const [spendCategoryId, setSpendCategoryId] = useState<string | null>(null)
+  const [historyJump, setHistoryJump] = useState<{
+    month: string
+    categoryId: string
+    tick: number
+  } | null>(null)
   const [layout, setLayout] = useState<ColumnLayout>(loadLayout)
   const [dragging, setDragging] = useState(false)
   const columnsRef = useRef<HTMLDivElement>(null)
@@ -531,7 +537,10 @@ export function App() {
   }
 
   function choosePane(next: Pane) {
-    if (next === "history") setHistoryBackTick((tick) => tick + 1)
+    if (next === "history") {
+      setHistoryJump(null)
+      setHistoryBackTick((tick) => tick + 1)
+    }
     setPane(next)
     setBudgetSettingsOpen(false)
     setEntriesOpen(false)
@@ -673,11 +682,26 @@ export function App() {
               setBudgetSettingsOpen(true)
             }}
             onPickCategory={(id) => setSpendCategoryId(id)}
+            onOpenHistory={(id) => {
+              setHistoryJump((current) => ({
+                month: monthPrefix(),
+                categoryId: id,
+                tick: (current?.tick ?? 0) + 1,
+              }))
+              setPane("history")
+              setBudgetSettingsOpen(false)
+              setEntriesOpen(false)
+            }}
           />
           <HistoryPane
             categories={categories}
             entries={entries}
             backTick={historyBackTick}
+            jump={historyJump}
+            onReturnToBudget={() => {
+              setHistoryJump(null)
+              setPane("budget")
+            }}
             onRemove={(id) => setEntries((current) => current.filter((item) => item.id !== id))}
           />
         </div>
@@ -877,27 +901,44 @@ function HistoryPane({
   categories,
   entries,
   backTick,
+  jump,
+  onReturnToBudget,
   onRemove,
 }: {
   categories: Category[]
   entries: Entry[]
   backTick: number
+  jump: { month: string; categoryId: string; tick: number } | null
+  onReturnToBudget: () => void
   onRemove: (id: string) => void
 }) {
   const years = useMemo(() => yearsWithEntries(entries), [entries])
   const fallbackYear = String(new Date().getFullYear())
   const [year, setYear] = useState(() => years[0] ?? fallbackYear)
   const [openMonth, setOpenMonth] = useState<string | null>(null)
+  const [focusCategoryId, setFocusCategoryId] = useState<string | null>(null)
+  const [fromBudget, setFromBudget] = useState(false)
 
   useEffect(() => {
+    if (openMonth) return
     if (years.length === 0) return
     if (!years.includes(year)) setYear(years[0])
-  }, [years, year])
+  }, [years, year, openMonth])
 
   useEffect(() => {
     if (backTick === 0) return
     setOpenMonth(null)
+    setFocusCategoryId(null)
+    setFromBudget(false)
   }, [backTick])
+
+  useEffect(() => {
+    if (!jump) return
+    setYear(jump.month.slice(0, 4))
+    setOpenMonth(jump.month)
+    setFocusCategoryId(jump.categoryId)
+    setFromBudget(true)
+  }, [jump])
 
   const temps = useMemo(() => categories.filter((category) => category.temporary), [categories])
   const yearEntries = useMemo(
@@ -950,10 +991,23 @@ function HistoryPane({
   if (openMonth) {
     return (
       <HistoryMonthDetail
+        key={`${openMonth}:${focusCategoryId ?? "all"}:${fromBudget ? "budget" : "history"}`}
         month={openMonth}
         categories={categories}
         entries={entries}
-        onBack={() => setOpenMonth(null)}
+        initialCategoryId={focusCategoryId}
+        backLabel={fromBudget ? "Budget" : "History"}
+        onBack={() => {
+          if (fromBudget) {
+            setOpenMonth(null)
+            setFocusCategoryId(null)
+            setFromBudget(false)
+            onReturnToBudget()
+            return
+          }
+          setOpenMonth(null)
+          setFocusCategoryId(null)
+        }}
         onRemove={onRemove}
       />
     )
@@ -1083,24 +1137,28 @@ function HistoryMonthDetail({
   month,
   categories,
   entries,
+  initialCategoryId = null,
+  backLabel = "History",
   onBack,
   onRemove,
 }: {
   month: string
   categories: Category[]
   entries: Entry[]
+  initialCategoryId?: string | null
+  backLabel?: string
   onBack: () => void
   onRemove: (id: string) => void
 }) {
-  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const [categoryId, setCategoryId] = useState<string | null>(initialCategoryId)
   const [pendingRemove, setPendingRemove] = useState<Entry | null>(null)
   const monthEntries = useMemo(() => entriesInMonth(entries, month), [entries, month])
   const monthly = useMemo(() => categories.filter((category) => !category.temporary), [categories])
   const temps = useMemo(() => categories.filter((category) => category.temporary), [categories])
   const visibleChips = useMemo(() => {
     const usedIds = new Set(monthEntries.map((entry) => entry.categoryId))
-    return categories.filter((category) => usedIds.has(category.id))
-  }, [categories, monthEntries])
+    return categories.filter((category) => usedIds.has(category.id) || category.id === categoryId)
+  }, [categories, monthEntries, categoryId])
   const byId = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories])
   const visible = useMemo(
     () => filterEntries(monthEntries, { categoryId, todayOnly: false }),
@@ -1134,7 +1192,7 @@ function HistoryMonthDetail({
           <div>
             <p className="eyebrow">
               <button type="button" className="text-link" onClick={onBack}>
-                History
+                {backLabel}
               </button>
               {" / "}
               {yearFromPrefix(month)}
@@ -1272,6 +1330,7 @@ function BudgetPane({
   onOpenEntries,
   onOpenSettings,
   onPickCategory,
+  onOpenHistory,
 }: {
   monthLabel: string
   categories: Category[]
@@ -1279,6 +1338,7 @@ function BudgetPane({
   onOpenEntries: () => void
   onOpenSettings: () => void
   onPickCategory: (id: string) => void
+  onOpenHistory: (id: string) => void
 }) {
   const monthly = monthlyCategories(categories)
   const temps = temporaryCategories(categories)
@@ -1308,7 +1368,7 @@ function BudgetPane({
 
         <MonthDash categories={active} entries={monthEntries} spent={spent} limit={limit} />
 
-        <p className="lede">Tap a category to log what you spent. Temps still count toward this month’s budget.</p>
+        <p className="lede">Tap a category to see this month’s spending. Use + to log what you spent. Temps still count toward this month’s budget.</p>
 
         {monthly.length === 0 && temps.length === 0 ? (
           <div className="empty">
@@ -1323,32 +1383,44 @@ function BudgetPane({
               const amountLabel = categoryAmountLabel(used, category.limit, over, overAmount)
               return (
                 <li key={category.id}>
-                  <button
-                    type="button"
+                  <div
                     className={`category-card${category.temporary ? " temp" : ""}${over ? " over" : ""}`}
                     style={{ "--cat": category.color } as CSSProperties}
-                    onClick={() => onPickCategory(category.id)}
                   >
-                    <span className="marker" style={{ background: category.color }} aria-hidden="true" />
-                    <span className="category-body">
-                      <span className="category-main">
-                        <span className="cat">
-                          {category.name}
-                          {category.temporary ? <span className="temp-badge inline">Temp</span> : null}
+                    <button
+                      type="button"
+                      className="category-open"
+                      aria-label={`${category.name} history`}
+                      onClick={() => onOpenHistory(category.id)}
+                    >
+                      <span className="marker" style={{ background: category.color }} aria-hidden="true" />
+                      <span className="category-body">
+                        <span className="category-main">
+                          <span className="cat">
+                            {category.name}
+                            {category.temporary ? <span className="temp-badge inline">Temp</span> : null}
+                          </span>
+                          <span className={`amt${over ? " over" : ""}`}>{amountLabel}</span>
                         </span>
-                        <span className={`amt${over ? " over" : ""}`}>{amountLabel}</span>
+                        <span className={`bar${over ? " over" : ""}`} aria-hidden="true">
+                          <i className="bar-fill" style={{ width: `${withinPct}%` }} />
+                          {over ? <i className="bar-over" style={{ width: `${overPct}%` }} /> : null}
+                        </span>
                       </span>
-                      <span className={`bar${over ? " over" : ""}`} aria-hidden="true">
-                        <i className="bar-fill" style={{ width: `${withinPct}%` }} />
-                        {over ? <i className="bar-over" style={{ width: `${overPct}%` }} /> : null}
+                    </button>
+                    <button
+                      type="button"
+                      className="category-add"
+                      aria-label={`Log spending in ${category.name}`}
+                      onClick={() => onPickCategory(category.id)}
+                    >
+                      <span className="category-add-face" aria-hidden="true">
+                        <svg viewBox="0 0 16 16" width="20" height="20">
+                          <path d="M8 3.5 V12.5 M3.5 8 H12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                        </svg>
                       </span>
-                    </span>
-                    <span className="category-add" aria-hidden="true">
-                      <svg viewBox="0 0 16 16" width="20" height="20">
-                        <path d="M8 3.5 V12.5 M3.5 8 H12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                      </svg>
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 </li>
               )
             })}
