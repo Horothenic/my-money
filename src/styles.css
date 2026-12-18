@@ -660,6 +660,7 @@ button.marker-btn {
 }
 
 .category-card {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: stretch;
@@ -670,7 +671,6 @@ button.marker-btn {
   background: var(--raised);
   color: inherit;
   text-align: left;
-  cursor: pointer;
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
 }
 
@@ -678,8 +678,23 @@ button.marker-btn {
   border-color: var(--muted);
 }
 
-.category-card:active {
-  background: var(--row);
+.category-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.category-open:active,
+.category-add:active .category-add-face {
   transform: translateY(1px);
 }
 
@@ -770,7 +785,33 @@ button.marker-btn {
 }
 
 .category-add {
+  position: relative;
+  z-index: 1;
   align-self: center;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  flex: none;
+}
+
+.category-add::after {
+  content: "";
+  position: absolute;
+  top: -10px;
+  right: -14px;
+  bottom: -10px;
+  left: -10px;
+}
+
+.category-add-face {
   width: 40px;
   height: 40px;
   display: inline-flex;
@@ -780,7 +821,7 @@ button.marker-btn {
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);
-  flex: none;
+  pointer-events: none;
 }
 
 .category-card.temp {
