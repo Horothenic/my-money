@@ -289,25 +289,28 @@ export function App() {
   async function pullFromDrive(options?: { manual?: boolean; retrySignIn?: boolean }) {
     const manual = options?.manual ?? false
     const retrySignIn = options?.retrySignIn ?? false
-    if (sourceRef.current !== "drive") return
-    if (conflictRef.current && !manual) return
-    if (refreshingRef.current) return
-    if (manual) {
-      refreshingRef.current = true
-      setRefreshing(true)
-    }
+    // Same gate as My List: one sync at a time; skip auto pulls during a conflict.
+    if (refreshingRef.current || connectingDrive || (conflictRef.current && !manual)) return
+    refreshingRef.current = true
+    setRefreshing(true)
+    const startedAt = performance.now()
     try {
-      const token = await ensureDriveToken(retrySignIn)
-      if (!token || sourceRef.current !== "drive") {
-        if (!token && retrySignIn && !hasDriveSession()) {
-          setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
+      if (sourceRef.current === "drive") {
+        const token = await ensureDriveToken(retrySignIn)
+        if (!token || sourceRef.current !== "drive") {
+          if (!token && retrySignIn && !hasDriveSession()) {
+            setDriveBanner({ kind: "signin", message: "Sign in to Google Drive to update this budget." })
+          }
+          return
         }
+        const doc = currentDocument()
+        const sync = await openDriveMoney(token, doc, driveFileRef.current, driveBaseRef.current)
+        if (sourceRef.current !== "drive" || (conflictRef.current && !manual)) return
+        applyDriveSync(sync, doc)
         return
       }
-      const doc = currentDocument()
-      const sync = await openDriveMoney(token, doc, driveFileRef.current, driveBaseRef.current)
-      if (sourceRef.current !== "drive" || (conflictRef.current && !manual)) return
-      applyDriveSync(sync, doc)
+      // Browser-only: still refresh from local storage so the control never feels dead.
+      if (manual) applyDocument(currentDocument())
     } catch (error) {
       if (driveNeedsSignIn(error)) {
         if (!hasDriveSession()) {
@@ -320,10 +323,12 @@ export function App() {
         setDriveBanner({ kind: "error", message: driveErrorMessage(error, "Could not update from Google Drive.") })
       }
     } finally {
-      if (manual) {
-        refreshingRef.current = false
-        setRefreshing(false)
-      }
+      // Keep the busy state visible long enough that taps feel acknowledged on phones.
+      const minMs = manual ? 480 : 320
+      const wait = Math.max(0, minMs - (performance.now() - startedAt))
+      if (wait > 0) await new Promise<void>((resolve) => window.setTimeout(resolve, wait))
+      refreshingRef.current = false
+      setRefreshing(false)
     }
   }
   pullFromDriveRef.current = pullFromDrive
@@ -594,7 +599,7 @@ export function App() {
   const mainPane: "budget" | "history" = pane === "history" ? "history" : "budget"
 
   return (
-    <div className="app" data-pane={pane} data-main={mainPane}>
+    <div className="app" data-pane={pane} data-main={mainPane} aria-busy={refreshing || undefined}>
       <header className="toolbar">
         <Logo />
         <span className="name">My Money</span>
@@ -891,6 +896,21 @@ export function App() {
               driveConnectChoice.gen,
             )
           }
+        />
+      )}
+
+      {refreshing && (
+        <div
+          className="refresh-lock"
+          aria-hidden="true"
+          onPointerDown={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+          }}
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+          }}
         />
       )}
     </div>
@@ -1323,6 +1343,51 @@ function categoryAmountLabel(used: number, limit: number, over: boolean, overAmo
   return `${formatMoney(used)} / ${formatMoney(limit)}`
 }
 
+/** Soft ease for Budget category bars after logging spend (option A). */
+function useSmoothNumber(target: number, ms = 650): number {
+  const [value, setValue] = useState(target)
+  const valueRef = useRef(target)
+  const first = useRef(true)
+
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      valueRef.current = target
+      setValue(target)
+      return
+    }
+    if (valueRef.current === target) return
+    const reduced =
+      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    if (reduced || ms <= 0) {
+      valueRef.current = target
+      setValue(target)
+      return
+    }
+    const from = valueRef.current
+    const to = target
+    const started = performance.now()
+    let frame = 0
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - started) / ms)
+      const eased = 1 - (1 - t) ** 3
+      const next = from + (to - from) * eased
+      valueRef.current = next
+      setValue(next)
+      if (t < 1) {
+        frame = requestAnimationFrame(tick)
+        return
+      }
+      valueRef.current = to
+      setValue(to)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [target, ms])
+
+  return value
+}
+
 function BudgetPane({
   monthLabel,
   categories,
@@ -1377,57 +1442,78 @@ function BudgetPane({
           </div>
         ) : (
           <ul className="category-list">
-            {active.map((category) => {
-              const used = spentByCategory(monthEntries, category.id)
-              const { withinPct, overPct, over, overAmount } = categoryBarPct(used, category.limit)
-              const amountLabel = categoryAmountLabel(used, category.limit, over, overAmount)
-              return (
-                <li key={category.id}>
-                  <div
-                    className={`category-card${category.temporary ? " temp" : ""}${over ? " over" : ""}`}
-                    style={{ "--cat": category.color } as CSSProperties}
-                  >
-                    <button
-                      type="button"
-                      className="category-open"
-                      aria-label={`${category.name} history`}
-                      onClick={() => onOpenHistory(category.id)}
-                    >
-                      <span className="marker" style={{ background: category.color }} aria-hidden="true" />
-                      <span className="category-body">
-                        <span className="category-main">
-                          <span className="cat">
-                            {category.name}
-                            {category.temporary ? <span className="temp-badge inline">Temp</span> : null}
-                          </span>
-                          <span className={`amt${over ? " over" : ""}`}>{amountLabel}</span>
-                        </span>
-                        <span className={`bar${over ? " over" : ""}`} aria-hidden="true">
-                          <i className="bar-fill" style={{ width: `${withinPct}%` }} />
-                          {over ? <i className="bar-over" style={{ width: `${overPct}%` }} /> : null}
-                        </span>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="category-add"
-                      aria-label={`Log spending in ${category.name}`}
-                      onClick={() => onPickCategory(category.id)}
-                    >
-                      <span className="category-add-face" aria-hidden="true">
-                        <svg viewBox="0 0 16 16" width="20" height="20">
-                          <path d="M8 3.5 V12.5 M3.5 8 H12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                        </svg>
-                      </span>
-                    </button>
-                  </div>
-                </li>
-              )
-            })}
+            {active.map((category) => (
+              <CategorySpendCard
+                key={category.id}
+                category={category}
+                used={spentByCategory(monthEntries, category.id)}
+                onOpenHistory={() => onOpenHistory(category.id)}
+                onPick={() => onPickCategory(category.id)}
+              />
+            ))}
           </ul>
         )}
       </div>
     </section>
+  )
+}
+
+function CategorySpendCard({
+  category,
+  used,
+  onOpenHistory,
+  onPick,
+}: {
+  category: Category
+  used: number
+  onOpenHistory: () => void
+  onPick: () => void
+}) {
+  const displayUsed = useSmoothNumber(used)
+  const { withinPct, overPct, over, overAmount } = categoryBarPct(displayUsed, category.limit)
+  const amountLabel = categoryAmountLabel(displayUsed, category.limit, over, overAmount)
+
+  return (
+    <li>
+      <div
+        className={`category-card${category.temporary ? " temp" : ""}${over ? " over" : ""}`}
+        style={{ "--cat": category.color } as CSSProperties}
+      >
+        <button
+          type="button"
+          className="category-open"
+          aria-label={`${category.name} history`}
+          onClick={onOpenHistory}
+        >
+          <span className="marker" style={{ background: category.color }} aria-hidden="true" />
+          <span className="category-body">
+            <span className="category-main">
+              <span className="cat">
+                {category.name}
+                {category.temporary ? <span className="temp-badge inline">Temp</span> : null}
+              </span>
+              <span className={`amt${over ? " over" : ""}`}>{amountLabel}</span>
+            </span>
+            <span className={`bar${over ? " over" : ""}`} aria-hidden="true">
+              <i className="bar-fill" style={{ width: `${withinPct}%` }} />
+              {over ? <i className="bar-over" style={{ width: `${overPct}%` }} /> : null}
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="category-add"
+          aria-label={`Log spending in ${category.name}`}
+          onClick={onPick}
+        >
+          <span className="category-add-face" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="20" height="20">
+              <path d="M8 3.5 V12.5 M3.5 8 H12.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </span>
+        </button>
+      </div>
+    </li>
   )
 }
 
