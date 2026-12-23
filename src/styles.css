@@ -680,7 +680,8 @@ button.marker-btn {
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--raised);
+  --card-bg: var(--raised);
+  background: var(--card-bg);
   color: inherit;
   text-align: left;
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
@@ -748,6 +749,36 @@ button.marker-btn {
   overflow-wrap: anywhere;
 }
 
+.category-card .amt-value {
+  position: relative;
+  display: inline-block;
+}
+
+/* Out of flow so the name and total never shift; card-colored so it stays legible over a long name. */
+.category-card .amt-added {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  padding: 0 8px;
+  background: var(--card-bg);
+  color: var(--ok);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: amt-added 1.45s ease-out both;
+}
+
+@keyframes amt-added {
+  0% { opacity: 0; transform: translateY(5px); }
+  12%, 70% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+
+@keyframes amt-added-fade {
+  0%, 100% { opacity: 0; }
+  12%, 70% { opacity: 1; }
+}
+
 .category-card .amt.over {
   color: var(--danger);
   font-weight: 600;
@@ -755,7 +786,7 @@ button.marker-btn {
 
 .category-card.over {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
-  background: color-mix(in srgb, var(--danger) 8%, var(--raised));
+  --card-bg: color-mix(in srgb, var(--danger) 8%, var(--raised));
 }
 
 .category-card .bar {
@@ -772,6 +803,14 @@ button.marker-btn {
   display: block;
   height: 100%;
   border-radius: inherit;
+  transition: width 650ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .category-card .amt-added { animation-name: amt-added-fade; }
+  .category-card .bar i,
+  .category-card .bar .bar-fill,
+  .category-card .bar .bar-over { transition: none; }
 }
 
 .category-card .bar .bar-fill,
@@ -839,7 +878,7 @@ button.marker-btn {
 .category-card.temp {
   border-style: dashed;
   border-color: color-mix(in srgb, #db61a2 40%, var(--line));
-  background: color-mix(in srgb, #db61a2 8%, var(--raised));
+  --card-bg: color-mix(in srgb, #db61a2 8%, var(--raised));
 }
 
 .category-card.temp:hover {

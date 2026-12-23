@@ -1343,49 +1343,19 @@ function categoryAmountLabel(used: number, limit: number, over: boolean, overAmo
   return `${formatMoney(used)} / ${formatMoney(limit)}`
 }
 
-/** Soft ease for Budget category bars after logging spend (option A). */
-function useSmoothNumber(target: number, ms = 650): number {
-  const [value, setValue] = useState(target)
-  const valueRef = useRef(target)
-  const first = useRef(true)
+/** Amount just added to a category, shown briefly beside the total. Decreases show nothing. */
+function useAddedAmount(used: number) {
+  const previous = useRef(used)
+  const [added, setAdded] = useState<{ id: number; amount: number } | null>(null)
 
   useEffect(() => {
-    if (first.current) {
-      first.current = false
-      valueRef.current = target
-      setValue(target)
-      return
-    }
-    if (valueRef.current === target) return
-    const reduced =
-      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    if (reduced || ms <= 0) {
-      valueRef.current = target
-      setValue(target)
-      return
-    }
-    const from = valueRef.current
-    const to = target
-    const started = performance.now()
-    let frame = 0
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - started) / ms)
-      const eased = 1 - (1 - t) ** 3
-      const next = from + (to - from) * eased
-      valueRef.current = next
-      setValue(next)
-      if (t < 1) {
-        frame = requestAnimationFrame(tick)
-        return
-      }
-      valueRef.current = to
-      setValue(to)
-    }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [target, ms])
+    const amount = used - previous.current
+    if (amount === 0) return
+    previous.current = used
+    setAdded((current) => (amount > 0 ? { id: (current?.id ?? 0) + 1, amount } : null))
+  }, [used])
 
-  return value
+  return { added, clearAdded: () => setAdded(null) }
 }
 
 function BudgetPane({
@@ -1469,9 +1439,9 @@ function CategorySpendCard({
   onOpenHistory: () => void
   onPick: () => void
 }) {
-  const displayUsed = useSmoothNumber(used)
-  const { withinPct, overPct, over, overAmount } = categoryBarPct(displayUsed, category.limit)
-  const amountLabel = categoryAmountLabel(displayUsed, category.limit, over, overAmount)
+  const { added, clearAdded } = useAddedAmount(used)
+  const { withinPct, overPct, over, overAmount } = categoryBarPct(used, category.limit)
+  const amountLabel = categoryAmountLabel(used, category.limit, over, overAmount)
 
   return (
     <li>
@@ -1492,11 +1462,20 @@ function CategorySpendCard({
                 {category.name}
                 {category.temporary ? <span className="temp-badge inline">Temp</span> : null}
               </span>
-              <span className={`amt${over ? " over" : ""}`}>{amountLabel}</span>
+              <span className={`amt${over ? " over" : ""}`}>
+                <span className="amt-value">
+                  {added ? (
+                    <span key={added.id} className="amt-added" aria-hidden="true" onAnimationEnd={clearAdded}>
+                      +{formatMoney(added.amount)}
+                    </span>
+                  ) : null}
+                  {amountLabel}
+                </span>
+              </span>
             </span>
             <span className={`bar${over ? " over" : ""}`} aria-hidden="true">
               <i className="bar-fill" style={{ width: `${withinPct}%` }} />
-              {over ? <i className="bar-over" style={{ width: `${overPct}%` }} /> : null}
+              <i className="bar-over" style={{ width: `${overPct}%` }} />
             </span>
           </span>
         </button>
