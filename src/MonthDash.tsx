@@ -1,5 +1,6 @@
-import { moneyStat, PieDash, type PieSlice } from "./PieDash"
-import { spentByCategory, type Category, type Entry } from "./model"
+import { ChevronIcon, PeopleIcon } from "./Icons"
+import { MiniPie, type PieSlice } from "./PieDash"
+import { formatMoney, spentByCategory, type Category, type Entry } from "./model"
 
 const LEFT_COLOR = "#373E47"
 
@@ -31,31 +32,52 @@ function buildSlices(categories: Category[], entries: Entry[], spent: number, li
     .filter((slice) => slice.value > 0)
 }
 
-export function MonthDash({
+/** One budget in a single row: what is left, and a tap to fold its categories away. */
+export function BudgetHead({
+  name,
+  shared,
   categories,
   entries,
   spent,
   limit,
+  open,
+  controls,
+  onToggle,
 }: {
+  name: string
+  shared: boolean
   categories: Category[]
   entries: Entry[]
   spent: number
   limit: number
+  open: boolean
+  controls: string
+  onToggle: () => void
 }) {
-  const overBudget = limit > 0 && spent > limit
-  const left = Math.max(0, limit - spent)
-  const over = overBudget ? spent - limit : 0
+  const over = limit > 0 && spent > limit
   return (
-    <PieDash
-      label="This month"
-      slices={buildSlices(categories, entries, spent, limit)}
-      stats={[
-        moneyStat("Spent", spent),
-        overBudget
-          ? { label: "Over", value: moneyStat("Over", over).value, tone: "danger" }
-          : { label: "Left", value: limit > 0 ? moneyStat("Left", left).value : "—" },
-        { label: "Budget", value: limit > 0 ? moneyStat("Budget", limit).value : "—" },
-      ]}
-    />
+    <button
+      type="button"
+      className={over ? "budget-head over" : "budget-head"}
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+    >
+      <MiniPie slices={buildSlices(categories, entries, spent, limit)} />
+      <span className="budget-head-copy">
+        <span className="budget-head-name">
+          {name}
+          {shared ? <PeopleIcon /> : null}
+        </span>
+        <span className="budget-head-sub">
+          {limit > 0 ? `${formatMoney(spent)} of ${formatMoney(limit)}` : "No limit"}
+        </span>
+      </span>
+      <span className="budget-head-left">
+        <strong>{formatMoney(limit > 0 ? Math.abs(limit - spent) : spent)}</strong>
+        <span className="budget-head-sub">{limit > 0 ? (over ? "over" : "left") : "spent"}</span>
+      </span>
+      <ChevronIcon />
+    </button>
   )
 }

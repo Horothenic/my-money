@@ -1388,7 +1388,7 @@ button.marker-btn {
   line-height: 1.35;
 }
 
-.picker {
+.popup {
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -1494,7 +1494,7 @@ button.marker-btn {
   cursor: default;
 }
 
-.picker.leaving {
+.popup.leaving {
   animation: popup-fade-out 160ms ease-in forwards;
   pointer-events: none;
 }
@@ -2080,6 +2080,106 @@ button.marker-btn {
   color: var(--text);
 }
 
+/* Family budget: compact budget rows and sharing. */
+.budget-toolbar { align-items: center; }
+.budget-month {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.budget-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.budget-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.budget-head:hover { border-color: var(--muted); }
+.budget-head-copy,
+.budget-head-left { display: flex; flex-direction: column; min-width: 0; }
+.budget-head-left { align-items: flex-end; font-variant-numeric: tabular-nums; }
+.budget-head-left strong { font-size: 16px; font-weight: 650; line-height: 1.25; }
+.budget-head-name { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 650; line-height: 1.25; }
+.budget-head-name svg { color: var(--muted); }
+.budget-head-sub { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.budget-head.over .budget-head-left,
+.budget-head.over .budget-head-left .budget-head-sub { color: var(--danger); }
+.budget-head .chevron { color: var(--muted); transition: transform 160ms ease; }
+.budget-head[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+.mini-pie svg { display: block; }
+
+.budget-section .category-list { gap: 6px; }
+.budget-section .category-card { padding: 7px 10px; }
+.budget-section .category-body { gap: 6px; justify-content: center; }
+.budget-section .category-card .bar { height: 5px; }
+.budget-section .category-main { align-items: center; }
+.budget-section .category-card .cat { flex-wrap: nowrap; }
+.budget-section .category-add,
+.budget-section .category-add-face { width: 34px; height: 34px; }
+/* The tap area fills the card's end, without reaching the row above or below. */
+.budget-section .category-add::after { top: -8px; right: -11px; bottom: -8px; left: -12px; }
+.budget-section .empty { padding: 14px; }
+
+.segment.budget-filter { margin: 0; }
+.settings > .segment { margin-top: 12px; }
+
+.family-form { display: flex; gap: 8px; }
+.family-form .popup-field { flex: 1; min-width: 0; margin: 0; }
+.family-form .menu-btn,
+.family-actions .menu-btn { flex: none; height: 36px; }
+.family-text { margin: 0; color: var(--text-soft); font-size: 13px; }
+.family-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.family-card { display: flex; flex-direction: column; gap: 12px; padding: 12px; background: var(--bar); }
+.family-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.family-member > span { min-width: 0; overflow-wrap: anywhere; }
+.family-note { margin: 0; color: var(--ok); font-size: 12px; }
+.family-note.bad { color: var(--danger); }
+
+/* Google's picker has no way out when it fails to load, so it sits under our own bar. */
+.family-picker-bar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 1002;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(52px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 16px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
+  color: var(--text);
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .picker-dialog {
+    top: calc(52px + env(safe-area-inset-top)) !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: calc(100% - 52px - env(safe-area-inset-top)) !important;
+  }
+  .picker-dialog .picker-dialog-content,
+  .picker-dialog .picker-dialog-frame { width: 100% !important; height: 100% !important; }
+}
+
 /* Phone portrait: single pane via top tabs. */
 @media (max-width: 760px) {
   .vdiv, .toolbar-date.long { display: none; }
@@ -2152,7 +2252,7 @@ button.marker-btn {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .picker, .picker.leaving, .picker-card, .picker-card.leaving,
+  .popup, .popup.leaving, .picker-card, .picker-card.leaving,
   .cal.from-left, .cal.from-right {
     animation: none !important;
     transition: none !important;

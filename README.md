@@ -13,7 +13,7 @@ npm run dev
 
 ## Google Drive
 
-Drive is optional. This browser stays the source until you sign in. The app uses the `drive.file` scope, so it only sees the one `my-money.json` it creates.
+Drive is optional. This browser stays the source until you sign in. The app uses the `drive.file` scope, so it only sees the files it creates or that you pick for it: your `my-money.json` and, if you share a budget, `my-money-family.json`.
 
 ### Long sign-in (Cloudflare Worker)
 
@@ -65,6 +65,18 @@ VITE_AUTH_URL=https://my-money-auth.horothenic.workers.dev
 Restart `npm run dev`. Then choose Settings → Google Drive.
 
 Without `VITE_AUTH_URL`, the app still signs in with Google's browser token client. That path needs a tap again after the token expires.
+
+## Family budget
+
+A second budget in its own Drive file, `my-money-family.json`, shared between Google accounts. The personal file, debts and loans are never shared.
+
+1. In the same Google Cloud project as the OAuth client, enable the **Google Picker API**. While the consent screen is in **Testing**, add each family member as a test user.
+2. Owner: Settings → Create family budget → invite by Google email. Google sends the message with a link.
+3. Member: sign in with Google Drive, then Settings → Join family budget and pick the file. With `drive.file`, a shared file stays invisible until it is picked once. After that, their other devices should find it on their own.
+
+If Google asks for a developer key in the picker, create an API key restricted to the Picker API and the site's origin, then set `VITE_GOOGLE_API_KEY` locally and as a repository secret.
+
+Both people can edit at the same time: every item carries the time it last changed, the newest change wins, and deletions are recorded (`src/family.ts`).
 
 ## Phone
 

@@ -46,7 +46,7 @@ export function ColorDialog({
   }
 
   return (
-    <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+    <div className={popup.leaving ? "popup leaving" : "popup"} onMouseDown={popup.finish}>
       <div
         className={popup.leaving ? "picker-card leaving" : "picker-card"}
         role="dialog"
@@ -141,7 +141,7 @@ export function DateDialog({
   }
 
   return (
-    <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+    <div className={popup.leaving ? "popup leaving" : "popup"} onMouseDown={popup.finish}>
       <div
         className={popup.leaving ? "picker-card leaving" : "picker-card"}
         role="dialog"
