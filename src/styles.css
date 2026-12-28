@@ -2094,7 +2094,7 @@ button.marker-btn {
 .budget-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
 }
 
 .budget-head {
@@ -2130,17 +2130,11 @@ button.marker-btn {
   .mini-pie svg { width: 44px; height: 44px; }
 }
 
-.budget-section .category-list { gap: 6px; }
-.budget-section .category-card { padding: 7px 10px; }
-.budget-section .category-body { gap: 6px; justify-content: center; }
-.budget-section .category-card .bar { height: 5px; }
+.budget-section .category-body { justify-content: center; }
 .budget-section .category-main { align-items: center; }
 .budget-section .category-card .cat { flex-wrap: nowrap; }
-.budget-section .category-add,
-.budget-section .category-add-face { width: 34px; height: 34px; }
-/* The tap area fills the card's end, without reaching the row above or below. */
-.budget-section .category-add::after { top: -8px; right: -11px; bottom: -8px; left: -12px; }
 .budget-section .empty { padding: 14px; }
+.budget-section + .budget-section { margin-top: 10px; }
 
 .segment.budget-filter { margin: 0; }
 .settings > .segment { margin-top: 12px; }
