@@ -585,12 +585,12 @@ async function createDriveFile(token: string, doc: MoneyDocument): Promise<Drive
   return { id: file.id, name: file.name || FILE_NAME }
 }
 
-async function downloadDriveText(token: string, id: string): Promise<string> {
+export async function downloadDriveText(token: string, id: string): Promise<string> {
   const response = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, token)
   return response.text()
 }
 
-async function driveFetch(url: string, token: string, init?: RequestInit): Promise<Response> {
+export async function driveFetch(url: string, token: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
     response = await fetch(url, {
@@ -603,6 +603,7 @@ async function driveFetch(url: string, token: string, init?: RequestInit): Promi
   if (response.status === 401) throw new Error("auth")
   if (response.status === 403) throw new Error("forbidden")
   if (response.status === 404) throw new Error("missing")
+  if (response.status === 400) throw new Error("rejected")
   if (!response.ok) throw new Error("network")
   return response
 }

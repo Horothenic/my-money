@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import {
   clampColumnWidth,
   emptyMoneyDocument,
@@ -50,7 +50,8 @@ import {
   type SourceId,
   type StoredDriveFile,
 } from "./localStore"
-import { MonthDash } from "./MonthDash"
+import { authorLabel } from "./family"
+import { BudgetHead } from "./MonthDash"
 import {
   applyPartyPayment,
   entriesForCategories,
@@ -97,14 +98,29 @@ import { ColorDialog, DateDialog } from "./Pickers"
 import { usePopupExit } from "./popupExit"
 import { Settings } from "./Settings"
 import { rememberTheme, storedTheme, type ThemeName } from "./theme"
+import { useFamily } from "./useFamily"
 
 const PANE_KEY = "my-money-pane"
 const SIDE_KEY = "my-money-side"
+const FOLDED_KEY = "my-money-budget-folded"
 const REFRESH_EVERY_MS = 15_000
 const SIDE_MIN = 260
 const today = isoDate(new Date())
 const toolbarDate = formatToolbarDate(new Date())
 const monthLabel = formatMonthYear(new Date())
+
+type BudgetId = "personal" | "family"
+type BudgetGroup = { id: BudgetId; categories: Category[]; entries: Entry[] }
+const budgetLabel: Record<BudgetId, string> = { personal: "Personal", family: "Family" }
+
+function storedFolded(): BudgetId[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]") as unknown
+    return Array.isArray(value) ? value.filter((id): id is BudgetId => id === "personal" || id === "family") : []
+  } catch {
+    return []
+  }
+}
 
 function storedPane(): Pane {
   try {
@@ -134,7 +150,6 @@ export function App() {
   const [historyBackTick, setHistoryBackTick] = useState(0)
   const [side, setSide] = useState<SidePane>(storedSide)
   const [theme, setTheme] = useState<ThemeName>(storedTheme)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [budgetSettingsOpen, setBudgetSettingsOpen] = useState(false)
   const [entriesOpen, setEntriesOpen] = useState(false)
   const [partyPanel, setPartyPanel] = useState<"list" | "archive" | "settings">("list")
@@ -145,6 +160,12 @@ export function App() {
   const [debts, setDebts] = useState<Party[]>(loadDebts)
   const [loans, setLoans] = useState<Party[]>(loadLoans)
   const [source, setSource] = useState<SourceId>(loadSource)
+  const family = useFamily(source === "drive")
+  const familyRef = useRef(family)
+  familyRef.current = family
+  const leaveUnsaved = useRef(false)
+  // An invite link lands straight on the place to accept it.
+  const [settingsOpen, setSettingsOpen] = useState(() => family.invite !== null && !family.link)
   const [driveFileName, setDriveFileName] = useState<string | null>(() => loadDriveFile()?.name ?? null)
   const [connectingDrive, setConnectingDrive] = useState(false)
   const [driveNote, setDriveNote] = useState("")
@@ -304,9 +325,14 @@ export function App() {
           return
         }
         const doc = currentDocument()
-        const sync = await openDriveMoney(token, doc, driveFileRef.current, driveBaseRef.current)
-        if (sourceRef.current !== "drive" || (conflictRef.current && !manual)) return
-        applyDriveSync(sync, doc)
+        const familySync = familyRef.current.sync({ loud: manual })
+        try {
+          const sync = await openDriveMoney(token, doc, driveFileRef.current, driveBaseRef.current)
+          if (sourceRef.current !== "drive" || (conflictRef.current && !manual)) return
+          applyDriveSync(sync, doc)
+        } finally {
+          await familySync
+        }
         return
       }
       // Browser-only: still refresh from local storage so the control never feels dead.
@@ -347,6 +373,7 @@ export function App() {
         }
         return
       }
+      void familyRef.current.sync()
       try {
         const doc = currentDocument()
         const sync = await openDriveMoney(token, doc, driveFileRef.current, driveBaseRef.current)
@@ -474,7 +501,9 @@ export function App() {
       saveSource("drive")
       applyDriveSync(sync, doc)
       if (sync.kind === "in-sync" && !moneyHasData(doc)) applyDocument(doc)
-      setSettingsOpen(false)
+      familyRef.current.accountChanged()
+      // Someone who came from an invite still has to join, and that lives in Settings.
+      if (!familyRef.current.invite) setSettingsOpen(false)
     } catch (error) {
       if (!driveSignInCancelled(error)) {
         setDriveNote(driveErrorMessage(error, "Could not connect Google Drive."))
@@ -495,7 +524,14 @@ export function App() {
     setDriveNote("")
   }
 
-  function signOutDrive() {
+  async function signOutDrive() {
+    if (!leaveUnsaved.current && !(await family.flush())) {
+      leaveUnsaved.current = true
+      setDriveNote("Some Family changes are not in Drive yet. Tap Sign out again to leave without them.")
+      return
+    }
+    leaveUnsaved.current = false
+    family.signOut()
     connectGen.current += 1
     clearDriveToken()
     driveFileRef.current = null
@@ -592,7 +628,76 @@ export function App() {
     document.addEventListener("pointerup", stop)
   }
 
-  const spendCategory = categories.find((category) => category.id === spendCategoryId) ?? null
+  const groups: BudgetGroup[] = [{ id: "personal", categories, entries }]
+  if (family.linked) groups.push({ id: "family", categories: family.categories, entries: family.entries })
+  const familyIds = useMemo(() => new Set(family.categories.map((category) => category.id)), [family.categories])
+  const allCategories = useMemo(() => [...categories, ...family.categories], [categories, family.categories])
+  const allEntries = useMemo(() => [...entries, ...family.entries], [entries, family.entries])
+  const author = family.me ? { by: family.me } : {}
+
+  function budgetOf(categoryId: string): BudgetId {
+    return familyIds.has(categoryId) ? "family" : "personal"
+  }
+
+  function changeCategories(budget: BudgetId, change: (current: Category[]) => Category[]) {
+    if (budget === "family") family.setCategories(change)
+    else setCategories(change)
+  }
+
+  function changeEntries(budget: BudgetId, change: (current: Entry[]) => Entry[]) {
+    if (budget === "family") family.setEntries(change)
+    else setEntries(change)
+  }
+
+  function removeEntry(id: string) {
+    const entry = allEntries.find((item) => item.id === id)
+    if (entry) changeEntries(budgetOf(entry.categoryId), (current) => current.filter((item) => item.id !== id))
+  }
+
+  function updateEntry(next: Entry) {
+    const before = allEntries.find((item) => item.id === next.id)
+    if (!before) return
+    const from = budgetOf(before.categoryId)
+    const to = budgetOf(next.categoryId)
+    if (from === to) {
+      changeEntries(to, (current) => current.map((item) => (item.id === next.id ? next : item)))
+      return
+    }
+    changeEntries(to, (current) => [movedEntry(next, to, next.categoryId), ...current])
+    changeEntries(from, (current) => current.filter((item) => item.id !== next.id))
+  }
+
+  /** New ids on every move: the demo categories share ids between people. */
+  function movedEntry(entry: Entry, to: BudgetId, categoryId: string): Entry {
+    const { id: _id, by, ...rest } = entry
+    return { ...rest, id: newId(), categoryId, ...(to === "family" ? (by ? { by } : author) : {}) }
+  }
+
+  function moveCategory(id: string, from: BudgetId) {
+    const group = groups.find((item) => item.id === from)
+    const category = group?.categories.find((item) => item.id === id)
+    if (!group || !category) return
+    const to: BudgetId = from === "family" ? "personal" : "family"
+    const categoryId = newId()
+    const moved = group.entries
+      .filter((entry) => entry.categoryId === id)
+      .map((entry) => movedEntry(entry, to, categoryId))
+    const { name, limit, color, temporary, archived } = category
+    changeCategories(to, (current) => [...current, { id: categoryId, name, limit, color, temporary, archived }])
+    changeEntries(to, (current) => [...moved, ...current])
+    removeCategory(from, id)
+  }
+
+  function removeCategory(budget: BudgetId, id: string) {
+    changeEntries(budget, (current) => current.filter((item) => item.categoryId !== id))
+    changeCategories(budget, (current) => current.filter((item) => item.id !== id))
+  }
+
+  function archiveCategory(budget: BudgetId, id: string) {
+    changeCategories(budget, (current) => current.map((item) => (item.id === id ? { ...item, archived: true } : item)))
+  }
+
+  const spendCategory = allCategories.find((category) => category.id === spendCategoryId) ?? null
   const sideParties = side === "debts" ? debts : loans
   const setSideParties = side === "debts" ? setDebts : setLoans
   const paymentParty = sideParties.find((party) => party.id === paymentPartyId) ?? null
@@ -676,8 +781,7 @@ export function App() {
           </div>
           <BudgetPane
             monthLabel={monthLabel}
-            categories={categories}
-            entries={entries}
+            groups={groups}
             onOpenEntries={() => {
               setBudgetSettingsOpen(false)
               setEntriesOpen(true)
@@ -699,15 +803,15 @@ export function App() {
             }}
           />
           <HistoryPane
-            categories={categories}
-            entries={entries}
+            groups={groups}
+            myEmail={family.me?.email ?? null}
             backTick={historyBackTick}
             jump={historyJump}
             onReturnToBudget={() => {
               setHistoryJump(null)
               setPane("budget")
             }}
-            onRemove={(id) => setEntries((current) => current.filter((item) => item.id !== id))}
+            onRemove={removeEntry}
           />
         </div>
 
@@ -760,15 +864,18 @@ export function App() {
       {spendCategory && (
         <SpendSheet
           category={spendCategory}
+          budget={family.linked ? budgetLabel[budgetOf(spendCategory.id)] : null}
           onClose={() => setSpendCategoryId(null)}
           onSave={(amount, note) => {
-            setEntries((current) => [
+            const budget = budgetOf(spendCategory.id)
+            changeEntries(budget, (current) => [
               {
                 id: newId(),
                 categoryId: spendCategory.id,
                 amount,
                 date: today,
                 note,
+                ...(budget === "family" ? author : {}),
               },
               ...current,
             ])
@@ -777,9 +884,7 @@ export function App() {
           onArchive={
             spendCategory.temporary
               ? () => {
-                  setCategories((current) =>
-                    current.map((item) => (item.id === spendCategory.id ? { ...item, archived: true } : item)),
-                  )
+                  archiveCategory(budgetOf(spendCategory.id), spendCategory.id)
                   setSpendCategoryId(null)
                 }
               : undefined
@@ -816,30 +921,23 @@ export function App() {
       {entriesOpen && (
         <EntriesRegister
           monthLabel={monthLabel}
-          categories={categories}
-          entries={entries}
-          onUpdate={(entry) =>
-            setEntries((current) => current.map((item) => (item.id === entry.id ? entry : item)))
-          }
-          onRemove={(id) => setEntries((current) => current.filter((item) => item.id !== id))}
+          categories={allCategories}
+          entries={allEntries}
+          familyIds={familyIds}
+          myEmail={family.me?.email ?? null}
+          onUpdate={updateEntry}
+          onRemove={removeEntry}
           onClose={() => setEntriesOpen(false)}
         />
       )}
 
       {budgetSettingsOpen && (
         <BudgetSettings
-          categories={categories}
-          entries={entries}
-          onChange={setCategories}
-          onRemove={(id) => {
-            setCategories((current) => current.filter((item) => item.id !== id))
-            setEntries((current) => current.filter((item) => item.categoryId !== id))
-          }}
-          onArchive={(id) => {
-            setCategories((current) =>
-              current.map((item) => (item.id === id ? { ...item, archived: true } : item)),
-            )
-          }}
+          groups={groups}
+          onChange={(budget, next) => changeCategories(budget, () => next)}
+          onRemove={removeCategory}
+          onArchive={archiveCategory}
+          onMove={moveCategory}
           onClose={() => setBudgetSettingsOpen(false)}
         />
       )}
@@ -864,6 +962,15 @@ export function App() {
         </div>
       )}
 
+      {family.error && !driveBanner && (
+        <div className="drive-banner error" role="status">
+          <p>{family.error}</p>
+          <div className="drive-banner-actions">
+            <button type="button" className="menu-btn" onClick={() => void pullFromDrive({ manual: true, retrySignIn: true })}>Try again</button>
+          </div>
+        </div>
+      )}
+
       {settingsOpen && (
         <Settings
           theme={theme}
@@ -874,7 +981,8 @@ export function App() {
           connecting={connectingDrive}
           onChooseBrowser={chooseBrowser}
           onConnectDrive={() => void connectDrive()}
-          onSignOut={signOutDrive}
+          onSignOut={() => void signOutDrive()}
+          family={family}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -917,22 +1025,47 @@ export function App() {
   )
 }
 
+/** All, Personal or Family. Only worth showing once there is a second budget. */
+function BudgetFilter({ value, onChange }: { value: BudgetId | null; onChange: (value: BudgetId | null) => void }) {
+  return (
+    <div className="segment budget-filter" role="tablist" aria-label="Budget filter">
+      {([null, "personal", "family"] as const).map((id) => (
+        <button
+          key={id ?? "all"}
+          type="button"
+          role="tab"
+          aria-selected={value === id}
+          className={value === id ? "seg on" : "seg"}
+          onClick={() => onChange(id)}
+        >
+          {id ? budgetLabel[id] : "All"}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function HistoryPane({
-  categories,
-  entries,
+  groups,
+  myEmail,
   backTick,
   jump,
   onReturnToBudget,
   onRemove,
 }: {
-  categories: Category[]
-  entries: Entry[]
+  groups: BudgetGroup[]
+  myEmail: string | null
   backTick: number
   jump: { month: string; categoryId: string; tick: number } | null
   onReturnToBudget: () => void
   onRemove: (id: string) => void
 }) {
-  const years = useMemo(() => yearsWithEntries(entries), [entries])
+  const [chosenBudget, setBudget] = useState<BudgetId | null>(null)
+  const budget = groups.length > 1 ? chosenBudget : null
+  const shown = budget ? groups.filter((group) => group.id === budget) : groups
+  const categories = shown.flatMap((group) => group.categories)
+  const entries = shown.flatMap((group) => group.entries)
+  const years = yearsWithEntries(entries)
   const fallbackYear = String(new Date().getFullYear())
   const [year, setYear] = useState(() => years[0] ?? fallbackYear)
   const [openMonth, setOpenMonth] = useState<string | null>(null)
@@ -943,7 +1076,7 @@ function HistoryPane({
     if (openMonth) return
     if (years.length === 0) return
     if (!years.includes(year)) setYear(years[0])
-  }, [years, year, openMonth])
+  }, [years.join(), year, openMonth])
 
   useEffect(() => {
     if (backTick === 0) return
@@ -957,52 +1090,57 @@ function HistoryPane({
     setYear(jump.month.slice(0, 4))
     setOpenMonth(jump.month)
     setFocusCategoryId(jump.categoryId)
+    setBudget(groups.find((group) => group.categories.some((category) => category.id === jump.categoryId))?.id ?? null)
     setFromBudget(true)
   }, [jump])
 
-  const temps = useMemo(() => categories.filter((category) => category.temporary), [categories])
-  const yearEntries = useMemo(
-    () => entries.filter((entry) => entry.date.startsWith(year)),
-    [entries, year],
-  )
+  const filter =
+    groups.length > 1 ? (
+      <BudgetFilter
+        value={budget}
+        onChange={(next) => {
+          setBudget(next)
+          setFocusCategoryId(null)
+        }}
+      />
+    ) : null
+
+  const temps = categories.filter((category) => category.temporary)
+  const yearEntries = entries.filter((entry) => entry.date.startsWith(year))
   const yearSpent = totalSpent(yearEntries)
   const monthlyBudget = totalLimit(monthlyCategories(categories))
   const yearBudget = monthlyBudget * 12
-  const monthsWithSpend = useMemo(
-    () => monthsInYear(year).filter((prefix) => yearEntries.some((entry) => entry.date.startsWith(prefix))).length,
-    [year, yearEntries],
-  )
+  const monthsWithSpend = monthsInYear(year).filter((prefix) =>
+    yearEntries.some((entry) => entry.date.startsWith(prefix)),
+  ).length
   const realMonthlyAvg = monthsWithSpend > 0 ? Math.round(yearSpent / monthsWithSpend) : 0
-  const monthRows = useMemo(() => {
-    const prefixes = monthsInYear(year)
-    return prefixes.map((prefix) => {
-      const monthEntries = yearEntries.filter((entry) => entry.date.startsWith(prefix))
-      const spent = totalSpent(monthEntries)
-      const temp = totalSpent(entriesForCategories(monthEntries, temps))
-      const scale = Math.max(spent, monthlyBudget, 1)
-      const segments = categories
-        .map((category) => {
-          const value = spentByCategory(monthEntries, category.id)
-          return {
-            id: category.id,
-            color: category.color,
-            value,
-            pct: Math.round((value / scale) * 1000) / 10,
-          }
-        })
-        .filter((segment) => segment.value > 0)
-        .sort((a, b) => b.value - a.value)
-      return {
-        prefix,
-        spent,
-        temp,
-        budget: monthlyBudget,
-        over: monthlyBudget > 0 && spent > monthlyBudget,
-        remainingPct: monthlyBudget > spent ? Math.round(((monthlyBudget - spent) / scale) * 1000) / 10 : 0,
-        segments,
-      }
-    })
-  }, [year, yearEntries, temps, monthlyBudget, categories])
+  const monthRows = monthsInYear(year).map((prefix) => {
+    const monthEntries = yearEntries.filter((entry) => entry.date.startsWith(prefix))
+    const spent = totalSpent(monthEntries)
+    const temp = totalSpent(entriesForCategories(monthEntries, temps))
+    const scale = Math.max(spent, monthlyBudget, 1)
+    const segments = categories
+      .map((category) => {
+        const value = spentByCategory(monthEntries, category.id)
+        return {
+          id: category.id,
+          color: category.color,
+          value,
+          pct: Math.round((value / scale) * 1000) / 10,
+        }
+      })
+      .filter((segment) => segment.value > 0)
+      .sort((a, b) => b.value - a.value)
+    return {
+      prefix,
+      spent,
+      temp,
+      budget: monthlyBudget,
+      over: monthlyBudget > 0 && spent > monthlyBudget,
+      remainingPct: monthlyBudget > spent ? Math.round(((monthlyBudget - spent) / scale) * 1000) / 10 : 0,
+      segments,
+    }
+  })
 
   const yearIndex = years.indexOf(year)
   const canPrev = yearIndex >= 0 && yearIndex < years.length - 1
@@ -1011,7 +1149,9 @@ function HistoryPane({
   if (openMonth) {
     return (
       <HistoryMonthDetail
-        key={`${openMonth}:${focusCategoryId ?? "all"}:${fromBudget ? "budget" : "history"}`}
+        key={`${openMonth}:${budget ?? "all"}:${focusCategoryId ?? "all"}:${fromBudget ? "budget" : "history"}`}
+        filter={filter}
+        myEmail={myEmail}
         month={openMonth}
         categories={categories}
         entries={entries}
@@ -1063,6 +1203,8 @@ function HistoryPane({
             </button>
           </div>
         </div>
+
+        {filter}
 
         <div className="history-year-stats duo">
           <div className="history-stat">
@@ -1155,6 +1297,8 @@ function HistoryPane({
 
 function HistoryMonthDetail({
   month,
+  filter,
+  myEmail,
   categories,
   entries,
   initialCategoryId = null,
@@ -1163,6 +1307,8 @@ function HistoryMonthDetail({
   onRemove,
 }: {
   month: string
+  filter: ReactNode
+  myEmail: string | null
   categories: Category[]
   entries: Entry[]
   initialCategoryId?: string | null
@@ -1220,6 +1366,8 @@ function HistoryMonthDetail({
             <h1>{formatMonthPrefix(month)}</h1>
           </div>
         </div>
+
+        {filter}
 
         <PieDash
           label={formatMonthPrefix(month)}
@@ -1290,6 +1438,7 @@ function HistoryMonthDetail({
                         <SwipeEntryRow
                           entry={entry}
                           category={category}
+                          author={authorLabel(entry.by, myEmail)}
                           onDelete={() => setPendingRemove(entry)}
                         />
                       </li>
@@ -1360,37 +1509,38 @@ function useAddedAmount(used: number) {
 
 function BudgetPane({
   monthLabel,
-  categories,
-  entries,
+  groups,
   onOpenEntries,
   onOpenSettings,
   onPickCategory,
   onOpenHistory,
 }: {
   monthLabel: string
-  categories: Category[]
-  entries: Entry[]
+  groups: BudgetGroup[]
   onOpenEntries: () => void
   onOpenSettings: () => void
   onPickCategory: (id: string) => void
   onOpenHistory: (id: string) => void
 }) {
-  const monthly = monthlyCategories(categories)
-  const temps = temporaryCategories(categories)
-  const active = [...monthly, ...temps]
-  const monthEntries = useMemo(() => entriesInMonth(entries), [entries])
-  // Temps are organizational, but their spend still counts against the monthly budget envelope.
-  const spent = spentInCategories(monthEntries, active)
-  const limit = totalLimit(monthly)
+  const [folded, setFolded] = useState<BudgetId[]>(storedFolded)
+
+  function toggle(id: BudgetId) {
+    const next = folded.includes(id) ? folded.filter((item) => item !== id) : [...folded, id]
+    setFolded(next)
+    try {
+      localStorage.setItem(FOLDED_KEY, JSON.stringify(next))
+    } catch {
+      /* Storage can be blocked in a private window. */
+    }
+  }
 
   return (
     <section className="pane pane-budget">
       <div className="pane-scroll">
-        <div className="pane-toolbar">
-          <div>
-            <p className="eyebrow">{monthLabel}</p>
-            <h1>Budget</h1>
-          </div>
+        <div className="pane-toolbar budget-toolbar">
+          <h1>
+            Budget <span className="budget-month">{monthLabel}</span>
+          </h1>
           <div className="pane-actions">
             <button type="button" className="icon-btn" aria-label="Spending register" onClick={onOpenEntries}>
               <ListIcon />
@@ -1401,14 +1551,62 @@ function BudgetPane({
           </div>
         </div>
 
-        <MonthDash categories={active} entries={monthEntries} spent={spent} limit={limit} />
+        {groups.map((group) => (
+          <BudgetSection
+            key={group.id}
+            group={group}
+            open={!folded.includes(group.id)}
+            onToggle={() => toggle(group.id)}
+            onPickCategory={onPickCategory}
+            onOpenHistory={onOpenHistory}
+          />
+        ))}
+      </div>
+    </section>
+  )
+}
 
-        <p className="lede">Tap a category to see this month’s spending. Use + to log what you spent. Temps still count toward this month’s budget.</p>
+function BudgetSection({
+  group,
+  open,
+  onToggle,
+  onPickCategory,
+  onOpenHistory,
+}: {
+  group: BudgetGroup
+  open: boolean
+  onToggle: () => void
+  onPickCategory: (id: string) => void
+  onOpenHistory: (id: string) => void
+}) {
+  const monthly = monthlyCategories(group.categories)
+  const active = [...monthly, ...temporaryCategories(group.categories)]
+  const monthEntries = useMemo(() => entriesInMonth(group.entries), [group.entries])
+  const bodyId = `budget-${group.id}`
 
-        {monthly.length === 0 && temps.length === 0 ? (
+  return (
+    <section className="budget-section" aria-label={budgetLabel[group.id]}>
+      {/* Temps are organizational, but their spend still counts against the monthly budget envelope. */}
+      <BudgetHead
+        name={budgetLabel[group.id]}
+        shared={group.id === "family"}
+        categories={active}
+        entries={monthEntries}
+        spent={spentInCategories(monthEntries, active)}
+        limit={totalLimit(monthly)}
+        open={open}
+        controls={bodyId}
+        onToggle={onToggle}
+      />
+      <div id={bodyId} hidden={!open}>
+        {active.length === 0 ? (
           <div className="empty">
             <p>No categories yet.</p>
-            <p className="hint">Open Budget settings to add a few.</p>
+            <p className="hint">
+              {group.id === "family"
+                ? "Open Budget settings to add some or move them from Personal."
+                : "Open Budget settings to add a few."}
+            </p>
           </div>
         ) : (
           <ul className="category-list">
@@ -1754,6 +1952,8 @@ function EntriesRegister({
   monthLabel,
   categories,
   entries,
+  familyIds,
+  myEmail,
   onUpdate,
   onRemove,
   onClose,
@@ -1761,6 +1961,8 @@ function EntriesRegister({
   monthLabel: string
   categories: Category[]
   entries: Entry[]
+  familyIds: Set<string>
+  myEmail: string | null
   onUpdate: (entry: Entry) => void
   onRemove: (id: string) => void
   onClose: () => void
@@ -1834,6 +2036,7 @@ function EntriesRegister({
               <i className="chip-dot" style={{ background: category.color }} aria-hidden="true" />
               {category.name}
               {category.temporary ? " · Temp" : ""}
+              {familyIds.has(category.id) ? " · Family" : ""}
             </button>
           ))}
         </div>
@@ -1866,7 +2069,7 @@ function EntriesRegister({
                               {category?.name ?? "Removed category"}
                               {category?.temporary ? <span className="temp-badge inline">Temp</span> : null}
                             </strong>
-                            {entry.note ? <span className="entry-note">{entry.note}</span> : null}
+                            <EntryNote note={entry.note} author={authorLabel(entry.by, myEmail)} />
                           </div>
                           <span className="amt">{formatMoney(entry.amount)}</span>
                         </button>
@@ -1884,6 +2087,7 @@ function EntriesRegister({
         <EditEntrySheet
           entry={editingLive}
           categories={chipCategories}
+          familyIds={familyIds}
           onClose={() => setEditing(null)}
           onSave={(next) => {
             onUpdate(next)
@@ -2037,19 +2241,77 @@ function CategorySettingsList({
 }
 
 function BudgetSettings({
+  groups,
+  onChange,
+  onRemove,
+  onArchive,
+  onMove,
+  onClose,
+}: {
+  groups: BudgetGroup[]
+  onChange: (budget: BudgetId, categories: Category[]) => void
+  onRemove: (budget: BudgetId, id: string) => void
+  onArchive: (budget: BudgetId, id: string) => void
+  onMove: (id: string, from: BudgetId) => void
+  onClose: () => void
+}) {
+  const [chosen, setChosen] = useState<BudgetId>("personal")
+  const group = groups.find((item) => item.id === chosen) ?? groups[0]
+
+  return (
+    <div className="settings">
+      <header className="toolbar">
+        <strong className="settings-title">Budget settings</strong>
+        <button type="button" className="settings-close" aria-label="Close" onClick={onClose}>
+          <CloseIcon />
+        </button>
+      </header>
+      {groups.length > 1 && (
+        <div className="segment" role="tablist" aria-label="Budget">
+          {groups.map(({ id }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={group.id === id}
+              className={group.id === id ? "seg on" : "seg"}
+              onClick={() => setChosen(id)}
+            >
+              {budgetLabel[id]}
+            </button>
+          ))}
+        </div>
+      )}
+      <BudgetSettingsBody
+        key={group.id}
+        budget={group.id}
+        categories={group.categories}
+        entries={group.entries}
+        onChange={(next) => onChange(group.id, next)}
+        onRemove={(id) => onRemove(group.id, id)}
+        onArchive={(id) => onArchive(group.id, id)}
+        onMove={groups.length > 1 ? (id) => onMove(id, group.id) : undefined}
+      />
+    </div>
+  )
+}
+
+function BudgetSettingsBody({
+  budget,
   categories,
   entries,
   onChange,
   onRemove,
   onArchive,
-  onClose,
+  onMove,
 }: {
+  budget: BudgetId
   categories: Category[]
   entries: Entry[]
   onChange: (categories: Category[]) => void
   onRemove: (id: string) => void
   onArchive: (id: string) => void
-  onClose: () => void
+  onMove?: (id: string) => void
 }) {
   const monthly = monthlyCategories(categories)
   const temps = temporaryCategories(categories)
@@ -2062,6 +2324,10 @@ function BudgetSettings({
   const [colorEdit, setColorEdit] = useState<{ id: string | "draft" | "temp-draft"; label: string; value: string } | null>(null)
   const [pendingRemove, setPendingRemove] = useState<Category | null>(null)
   const [pendingArchive, setPendingArchive] = useState<Category | null>(null)
+  const [moveId, setMoveId] = useState("")
+  const [pendingMove, setPendingMove] = useState<Category | null>(null)
+  const moveCount = pendingMove ? entries.filter((entry) => entry.categoryId === pendingMove.id).length : 0
+  const moveTarget = budgetLabel[budget === "family" ? "personal" : "family"]
 
   function patchActive(slice: Category[], temporary: boolean) {
     const hidden = categories.filter((item) => item.temporary !== temporary || item.archived)
@@ -2100,13 +2366,7 @@ function BudgetSettings({
     : 0
 
   return (
-    <div className="settings">
-      <header className="toolbar">
-        <strong className="settings-title">Budget settings</strong>
-        <button type="button" className="settings-close" aria-label="Close" onClick={onClose}>
-          <CloseIcon />
-        </button>
-      </header>
+    <>
       <div className="settings-body">
         <p className="settings-label">Categories</p>
         <CategorySettingsList
@@ -2183,7 +2443,58 @@ function BudgetSettings({
             Add
           </button>
         </form>
+
+        {onMove && (
+          <>
+            <p className="settings-label">Move to {moveTarget}</p>
+            <form
+              className="family-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                setPendingMove(categories.find((category) => category.id === moveId) ?? null)
+              }}
+            >
+              <select
+                className="popup-field"
+                value={moveId}
+                aria-label={`Category to move to ${moveTarget}`}
+                onChange={(event) => setMoveId(event.target.value)}
+              >
+                <option value="">Pick a category</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                    {category.archived ? " · Archived" : ""}
+                  </option>
+                ))}
+              </select>
+              <button type="submit" className="menu-btn on" disabled={!moveId}>
+                Move
+              </button>
+            </form>
+          </>
+        )}
       </div>
+
+      {pendingMove && onMove && (
+        <ConfirmDialog
+          title={`Move ${pendingMove.name} to ${moveTarget}?`}
+          detail={`${
+            moveCount > 0 ? `Its ${moveCount} ${moveCount === 1 ? "entry goes" : "entries go"} with it. ` : ""
+          }${
+            budget === "family"
+              ? "Everyone else in Family stops seeing it."
+              : "Everyone in Family will see it, notes included."
+          }`}
+          confirmLabel="Move"
+          onCancel={() => setPendingMove(null)}
+          onConfirm={() => {
+            onMove(pendingMove.id)
+            setMoveId("")
+            setPendingMove(null)
+          }}
+        />
+      )}
 
       {colorEdit && (
         <ColorDialog
@@ -2232,7 +2543,7 @@ function BudgetSettings({
           }}
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -2510,10 +2821,12 @@ function useSwipeReveal() {
 function SwipeEntryRow({
   entry,
   category,
+  author,
   onDelete,
 }: {
   entry: Entry
   category: Category | undefined
+  author: string | null
   onDelete: () => void
 }) {
   const swipe = useSwipeReveal()
@@ -2546,12 +2859,17 @@ function SwipeEntryRow({
             {category?.temporary ? <span className="temp-badge inline">Temp</span> : null}
             {category?.archived ? <span className="temp-badge inline archived">Archived</span> : null}
           </strong>
-          {entry.note ? <span className="entry-note">{entry.note}</span> : null}
+          <EntryNote note={entry.note} author={author} />
         </div>
         <span className="amt">{formatMoney(entry.amount)}</span>
       </div>
     </div>
   )
+}
+
+function EntryNote({ note, author }: { note: string; author: string | null }) {
+  const text = [author, note].filter(Boolean).join(" · ")
+  return text ? <span className="entry-note">{text}</span> : null
 }
 
 function SwipePaymentRow({
@@ -2629,7 +2947,7 @@ function ConfirmDialog({
   }, [popup.finish])
 
   return (
-    <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+    <div className={popup.leaving ? "popup leaving" : "popup"} onMouseDown={popup.finish}>
       <div
         className={popup.leaving ? "picker-card leaving" : "picker-card"}
         role="dialog"
@@ -2677,7 +2995,7 @@ function DriveConnectChoice({
   }, [popup.finish])
 
   return (
-    <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+    <div className={popup.leaving ? "popup leaving" : "popup"} onMouseDown={popup.finish}>
       <div
         className={popup.leaving ? "picker-card leaving" : "picker-card"}
         role="dialog"
@@ -2708,12 +3026,14 @@ function DriveConnectChoice({
 function EditEntrySheet({
   entry,
   categories,
+  familyIds,
   onClose,
   onSave,
   onRemove,
 }: {
   entry: Entry
   categories: Category[]
+  familyIds: Set<string>
   onClose: () => void
   onSave: (entry: Entry) => void
   onRemove: () => void
@@ -2756,7 +3076,7 @@ function EditEntrySheet({
 
   return (
     <>
-      <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+      <div className={popup.leaving ? "popup leaving" : "popup"} onMouseDown={popup.finish}>
         <form
           className={popup.leaving ? "picker-card leaving" : "picker-card"}
           onMouseDown={(event) => event.stopPropagation()}
@@ -2772,7 +3092,7 @@ function EditEntrySheet({
             >
               {categories.map((category) => (
                 <option key={category.id} value={category.id}>
-                  {category.name}
+                  {familyIds.has(category.id) ? `${category.name} · Family` : category.name}
                 </option>
               ))}
             </select>
@@ -2847,11 +3167,13 @@ function EditEntrySheet({
 
 function SpendSheet({
   category,
+  budget,
   onClose,
   onSave,
   onArchive,
 }: {
   category: Category
+  budget: string | null
   onClose: () => void
   onSave: (amount: number, note: string) => void
   onArchive?: () => void
@@ -2892,7 +3214,7 @@ function SpendSheet({
 
   return (
     <>
-      <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+      <div className={popup.leaving ? "popup leaving" : "popup"} onMouseDown={popup.finish}>
         <form
           className={popup.leaving ? "picker-card leaving" : "picker-card"}
           onMouseDown={(event) => event.stopPropagation()}
@@ -2902,7 +3224,7 @@ function SpendSheet({
             {category.name}
             {category.temporary ? <span className="temp-badge inline">Temp</span> : null}
           </h2>
-          <p className="sheet-note">{category.temporary ? "How much for this event?" : "How much did you spend?"}</p>
+          <p className="sheet-note">{budget ? `${budget} · ` : ""}{category.temporary ? "How much for this event?" : "How much did you spend?"}</p>
           <label className="field-label">
             Amount
             <input
@@ -2999,7 +3321,7 @@ function PaymentSheet({
 
   return (
     <>
-      <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+      <div className={popup.leaving ? "popup leaving" : "popup"} onMouseDown={popup.finish}>
         <form
           className={popup.leaving ? "picker-card leaving" : "picker-card"}
           onMouseDown={(event) => event.stopPropagation()}
@@ -3113,7 +3435,7 @@ function PartySheet({
 
   return (
     <>
-      <div className={popup.leaving ? "picker leaving" : "picker"} onMouseDown={popup.finish}>
+      <div className={popup.leaving ? "popup leaving" : "popup"} onMouseDown={popup.finish}>
         <form
           className={popup.leaving ? "picker-card leaving" : "picker-card"}
           onMouseDown={(event) => event.stopPropagation()}

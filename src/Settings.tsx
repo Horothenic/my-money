@@ -1,6 +1,8 @@
+import { FamilySettings } from "./FamilySettings"
 import { CloseIcon } from "./Icons"
 import type { SourceId } from "./localStore"
 import type { ThemeName } from "./theme"
+import type { Family } from "./useFamily"
 
 export function Settings({
   theme,
@@ -12,6 +14,7 @@ export function Settings({
   onChooseBrowser,
   onConnectDrive,
   onSignOut,
+  family,
   onClose,
 }: {
   theme: ThemeName
@@ -23,6 +26,7 @@ export function Settings({
   onChooseBrowser: () => void
   onConnectDrive: () => void
   onSignOut: () => void
+  family: Family
   onClose: () => void
 }) {
   return (
@@ -73,6 +77,8 @@ export function Settings({
           )}
         </div>
         {driveNote && <p className="storage-note">{driveNote}</p>}
+
+        <FamilySettings family={family} driveOn={source === "drive"} />
 
         <p className="settings-label">Theme</p>
         <div className="settings-choices">

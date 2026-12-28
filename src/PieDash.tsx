@@ -26,15 +26,7 @@ function donutSlice(cx: number, cy: number, outer: number, inner: number, start:
   ].join(" ")
 }
 
-export function PieDash({
-  label,
-  slices,
-  stats,
-}: {
-  label: string
-  slices: PieSlice[]
-  stats: PieStat[]
-}) {
+function Donut({ slices, size }: { slices: PieSlice[]; size: number }) {
   const total = slices.reduce((sum, slice) => sum + slice.value, 0)
   const cx = 40
   const cy = 40
@@ -51,15 +43,37 @@ export function PieDash({
   })
 
   return (
+    <svg viewBox="0 0 80 80" width={size} height={size}>
+      {paths.length === 0 ? (
+        <circle cx={cx} cy={cy} r={(outer + inner) / 2} fill="none" stroke="var(--line)" strokeWidth={outer - inner} />
+      ) : (
+        paths.map((slice) => (slice.d ? <path key={slice.id} d={slice.d} fill={slice.color} /> : null))
+      )}
+    </svg>
+  )
+}
+
+export function MiniPie({ slices }: { slices: PieSlice[] }) {
+  return (
+    <span className="mini-pie" aria-hidden="true">
+      <Donut slices={slices} size={40} />
+    </span>
+  )
+}
+
+export function PieDash({
+  label,
+  slices,
+  stats,
+}: {
+  label: string
+  slices: PieSlice[]
+  stats: PieStat[]
+}) {
+  return (
     <section className="month-dash" aria-label={label}>
       <div className="month-pie" aria-hidden="true">
-        <svg viewBox="0 0 80 80" width="80" height="80">
-          {paths.length === 0 ? (
-            <circle cx={cx} cy={cy} r={(outer + inner) / 2} fill="none" stroke="var(--line)" strokeWidth={outer - inner} />
-          ) : (
-            paths.map((slice) => (slice.d ? <path key={slice.id} d={slice.d} fill={slice.color} /> : null))
-          )}
-        </svg>
+        <Donut slices={slices} size={80} />
       </div>
       <div className="month-stats" style={{ gridTemplateColumns: `repeat(${Math.max(stats.length, 1)}, minmax(0, 1fr))` }}>
         {stats.map((stat) => (

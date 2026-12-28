@@ -91,7 +91,11 @@ export type Entry = {
   amount: number
   date: string
   note: string
+  /** Who logged it. Only set in the shared Family budget. */
+  by?: EntryAuthor
 }
+
+export type EntryAuthor = { email: string; name: string }
 
 /** One payment against a debt or loan. */
 export type PartyPayment = {
