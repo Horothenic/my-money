@@ -56,7 +56,7 @@ function Donut({ slices, size }: { slices: PieSlice[]; size: number }) {
 export function MiniPie({ slices }: { slices: PieSlice[] }) {
   return (
     <span className="mini-pie" aria-hidden="true">
-      <Donut slices={slices} size={40} />
+      <Donut slices={slices} size={60} />
     </span>
   )
 }

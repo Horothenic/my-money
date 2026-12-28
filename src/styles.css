@@ -2101,11 +2101,11 @@ button.marker-btn {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 6px 10px 6px 8px;
+  padding: 12px 12px 12px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--raised);
   color: var(--text);
   text-align: left;
@@ -2115,15 +2115,20 @@ button.marker-btn {
 .budget-head-copy,
 .budget-head-left { display: flex; flex-direction: column; min-width: 0; }
 .budget-head-left { align-items: flex-end; font-variant-numeric: tabular-nums; }
-.budget-head-left strong { font-size: 16px; font-weight: 650; line-height: 1.25; }
-.budget-head-name { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 650; line-height: 1.25; }
+.budget-head-left strong { font-size: 22px; font-weight: 650; line-height: 1.25; }
+.budget-head-name { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 650; line-height: 1.25; }
 .budget-head-name svg { color: var(--muted); }
-.budget-head-sub { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.budget-head-sub { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .budget-head.over .budget-head-left,
 .budget-head.over .budget-head-left .budget-head-sub { color: var(--danger); }
 .budget-head .chevron { color: var(--muted); transition: transform 160ms ease; }
 .budget-head[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
 .mini-pie svg { display: block; }
+@media (max-width: 360px) {
+  .budget-head { gap: 8px; }
+  .budget-head-left strong { font-size: 18px; }
+  .mini-pie svg { width: 44px; height: 44px; }
+}
 
 .budget-section .category-list { gap: 6px; }
 .budget-section .category-card { padding: 7px 10px; }
