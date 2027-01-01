@@ -229,6 +229,7 @@ button { font: inherit; color: inherit; }
 .pane-main {
   width: var(--budget-width, 520px);
   min-width: 280px;
+  max-width: calc(100% - 269px);
   flex: none;
 }
 
@@ -2134,7 +2135,15 @@ button.marker-btn {
 .budget-section .category-main { align-items: center; }
 .budget-section .category-card .cat { flex-wrap: nowrap; }
 .budget-section .empty { padding: 14px; }
-.budget-section + .budget-section { margin-top: 10px; }
+.budget-groups { display: flex; flex-direction: column; gap: 24px; }
+@container budget-pane (min-width: 620px) {
+  .budget-groups.duo {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 16px;
+  }
+}
 
 .segment.budget-filter { margin: 0; }
 .settings > .segment { margin-top: 12px; }
