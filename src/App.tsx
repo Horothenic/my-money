@@ -103,6 +103,7 @@ import { useFamily } from "./useFamily"
 const PANE_KEY = "my-money-pane"
 const SIDE_KEY = "my-money-side"
 const FOLDED_KEY = "my-money-budget-folded"
+const DUO_WIDTH_KEY = "my-money-duo-width"
 const REFRESH_EVERY_MS = 15_000
 const SIDE_MIN = 260
 const today = isoDate(new Date())
@@ -180,6 +181,7 @@ export function App() {
     tick: number
   } | null>(null)
   const [layout, setLayout] = useState<ColumnLayout>(loadLayout)
+  const [duoWidth, setDuoWidth] = useState<number | null>(storedDuoWidth)
   const [dragging, setDragging] = useState(false)
   const columnsRef = useRef<HTMLDivElement>(null)
   const sourceRef = useRef(source)
@@ -598,13 +600,18 @@ export function App() {
     setPaymentPartyId(null)
   }
 
+  // Two budgets need more room than one, so they keep their own width, on this device only.
+  const duo = family.linked
+
   function startResize(event: ReactPointerEvent<HTMLDivElement>) {
     const columns = columnsRef.current
     if (!columns) return
     event.preventDefault()
     const originX = event.clientX
-    const originBudget = layout.budget
+    const main = columns.querySelector(".pane-main")
+    const originBudget = main ? main.getBoundingClientRect().width : layout.budget
     let next = layout
+    let nextDuo = duoWidth
     setDragging(true)
     document.body.style.cursor = "col-resize"
     document.body.style.userSelect = "none"
@@ -612,6 +619,11 @@ export function App() {
       const total = columns.getBoundingClientRect().width
       const maxMain = Math.max(280, total - SIDE_MIN)
       const budget = Math.min(maxMain, clampColumnWidth(originBudget + ev.clientX - originX, Math.min(maxMain, 1600)))
+      if (duo) {
+        nextDuo = budget
+        setDuoWidth(budget)
+        return
+      }
       next = normalizeColumnLayout({ budget, history: layout.history })
       setLayout(next)
     }
@@ -619,8 +631,12 @@ export function App() {
       setDragging(false)
       document.body.style.cursor = ""
       document.body.style.userSelect = ""
-      setLayout(next)
-      saveLayout(next)
+      if (duo) {
+        if (nextDuo !== null) saveDuoWidth(nextDuo)
+      } else {
+        setLayout(next)
+        saveLayout(next)
+      }
       document.removeEventListener("pointermove", move)
       document.removeEventListener("pointerup", stop)
     }
@@ -756,7 +772,7 @@ export function App() {
       <div
         className="columns"
         ref={columnsRef}
-        style={{ "--budget-width": `${layout.budget}px` } as CSSProperties}
+        style={{ "--budget-width": !duo ? `${layout.budget}px` : duoWidth ? `${duoWidth}px` : "64%" } as CSSProperties}
       >
         <div className="pane pane-main">
           <div className="segment main-segment" role="tablist" aria-label="Budget and history">
@@ -1551,19 +1567,38 @@ function BudgetPane({
           </div>
         </div>
 
-        {groups.map((group) => (
-          <BudgetSection
-            key={group.id}
-            group={group}
-            open={!folded.includes(group.id)}
-            onToggle={() => toggle(group.id)}
-            onPickCategory={onPickCategory}
-            onOpenHistory={onOpenHistory}
-          />
-        ))}
+        <div className={groups.length > 1 ? "budget-groups duo" : "budget-groups"}>
+          {groups.map((group) => (
+            <BudgetSection
+              key={group.id}
+              group={group}
+              open={!folded.includes(group.id)}
+              onToggle={() => toggle(group.id)}
+              onPickCategory={onPickCategory}
+              onOpenHistory={onOpenHistory}
+            />
+          ))}
+        </div>
       </div>
     </section>
   )
+}
+
+function storedDuoWidth(): number | null {
+  try {
+    const value = Number(localStorage.getItem(DUO_WIDTH_KEY))
+    return value > 0 ? clampColumnWidth(value) : null
+  } catch {
+    return null
+  }
+}
+
+function saveDuoWidth(width: number) {
+  try {
+    localStorage.setItem(DUO_WIDTH_KEY, String(width))
+  } catch {
+    /* Storage can be blocked in a private window. */
+  }
 }
 
 function BudgetSection({
